@@ -1,71 +1,23 @@
-import { MetadataRoute } from 'next'
-import { ALL_CITIES, CITY_SERVICES, CITY_SERVICE_CITIES } from '@/lib/city-data'
-import { ALL_SERVICE_AREA_SLUGS } from '@/lib/service-areas-data'
+import type { MetadataRoute } from 'next'
+import { sql } from '@/lib/db'
+import { buildSitemap, type PublishedSitemapPost } from '@/lib/sitemap'
 
-const BASE_URL = 'https://absolutepestservices.com'
+// Include newly published blog content without requiring a deployment.
+export const revalidate = 3600
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const corePages = [
-    { path: '/', priority: 1.0, changeFrequency: 'weekly' as const },
-    { path: '/about', priority: 0.7, changeFrequency: 'monthly' as const },
-    { path: '/contact', priority: 0.8, changeFrequency: 'monthly' as const },
-    { path: '/wildlife-control', priority: 0.9, changeFrequency: 'monthly' as const },
-    { path: '/bed-bug-treatment', priority: 0.9, changeFrequency: 'monthly' as const },
-    { path: '/termite-treatment', priority: 0.9, changeFrequency: 'monthly' as const },
-    { path: '/bat-removal', priority: 0.9, changeFrequency: 'monthly' as const },
-    { path: '/wasp-removal', priority: 0.9, changeFrequency: 'monthly' as const },
-    { path: '/bed-bugs', priority: 0.8, changeFrequency: 'monthly' as const },
-    { path: '/termites', priority: 0.8, changeFrequency: 'monthly' as const },
-    { path: '/wildlife', priority: 0.8, changeFrequency: 'monthly' as const },
-    { path: '/rodents', priority: 0.8, changeFrequency: 'monthly' as const },
-    { path: '/service-areas', priority: 0.9, changeFrequency: 'monthly' as const },
-    { path: '/blog', priority: 0.7, changeFrequency: 'weekly' as const },
-    { path: '/request-service', priority: 0.8, changeFrequency: 'monthly' as const },
-    { path: '/pest-control', priority: 0.9, changeFrequency: 'monthly' as const },
-    { path: '/summer-pest-special', priority: 0.9, changeFrequency: 'monthly' as const },
-  ].map(({ path, priority, changeFrequency }) => ({
-    url: `${BASE_URL}${path}`,
-    lastModified: new Date('2026-03-25'),
-    changeFrequency,
-    priority,
-  }))
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  try {
+    const posts = await sql`
+      SELECT slug, updated_at
+      FROM blog_posts
+      WHERE is_published = true
+      ORDER BY updated_at DESC
+      LIMIT 49800
+    `
 
-  const cityPages = ALL_CITIES.map((city) => ({
-    url: `${BASE_URL}/service-areas/${city.slug}`,
-    lastModified: new Date('2026-03-25'),
-    changeFrequency: 'monthly' as const,
-    priority: 0.8,
-  }))
-
-  // Additional service area pages not in ALL_CITIES (county-level + MD cities)
-  const newServiceAreaSlugs = ALL_SERVICE_AREA_SLUGS.filter(
-    (slug) => !ALL_CITIES.some((c) => c.slug === slug)
-  )
-  const newServiceAreaPages = newServiceAreaSlugs.map((slug) => ({
-    url: `${BASE_URL}/service-areas/${slug}`,
-    lastModified: new Date('2026-03-28'),
-    changeFrequency: 'weekly' as const,
-    priority: slug.includes('county') ? 0.85 : 0.75,
-  }))
-
-  const cityServicePages = CITY_SERVICES.flatMap((service) =>
-    CITY_SERVICE_CITIES.map((city) => ({
-      url: `${BASE_URL}/city-services/${service.slug}-${city.cityServiceSlug}`,
-      lastModified: new Date('2026-03-25'),
-      changeFrequency: 'monthly' as const,
-      priority: 0.7,
-    }))
-  )
-
-  // New [service]/[city] URLs (Google Ads landing pages)
-  const cityServiceSplitPages = CITY_SERVICES.flatMap((service) =>
-    CITY_SERVICE_CITIES.map((city) => ({
-      url: `${BASE_URL}/${service.slug}/${city.slug}`,
-      lastModified: new Date('2026-03-28'),
-      changeFrequency: 'monthly' as const,
-      priority: 0.85,
-    }))
-  )
-
-  return [...corePages, ...cityPages, ...newServiceAreaPages, ...cityServicePages, ...cityServiceSplitPages]
+    return buildSitemap(posts as PublishedSitemapPost[])
+  } catch (error) {
+    console.error('[sitemap] Failed to load published blog posts:', error)
+    return buildSitemap()
+  }
 }
