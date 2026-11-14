@@ -1,5 +1,6 @@
 import { getIronSession } from 'iron-session';
 import { cookies } from 'next/headers';
+import { getSessionSecret } from '@/lib/session-secret';
 
 export interface FieldSessionData {
   employeeId?: number;
@@ -9,7 +10,7 @@ export interface FieldSessionData {
 
 export async function getFieldSession() {
   const session = await getIronSession<FieldSessionData>(await cookies(), {
-    password: process.env.SESSION_SECRET!,
+    password: getSessionSecret(),
     cookieName: 'aps_field_session',
     cookieOptions: {
       httpOnly: true,
