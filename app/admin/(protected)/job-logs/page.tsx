@@ -56,6 +56,9 @@ const invoiceStatusColors: Record<string, string> = {
 
 const validStatuses = ['scheduled', 'in_progress', 'completed', 'invoiced', 'paid', 'cancelled'];
 
+/** Rows per request. The API caps this at 100; totals come from the server. */
+const PAGE_SIZE = 50;
+
 function formatStatus(s: string) {
   return s.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 }
@@ -350,8 +353,16 @@ export default function JobLogsPage() {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [jobInvoiceMap, setJobInvoiceMap] = useState<Record<number, JobLogInvoice>>({});
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [totalAmount, setTotalAmount] = useState('0');
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
 
-  const fetchLogs = useCallback(async (params?: { search?: string; status?: string; dateFrom?: string; dateTo?: string }) => {
+  const fetchLogs = useCallback(async (
+    params?: { search?: string; status?: string; dateFrom?: string; dateTo?: string },
+    targetPage = 1,
+  ) => {
     setLoading(true);
     setError('');
     try {
@@ -361,19 +372,30 @@ export default function JobLogsPage() {
       if (p.status) qs.set('status', p.status);
       if (p.dateFrom) qs.set('dateFrom', p.dateFrom);
       if (p.dateTo) qs.set('dateTo', p.dateTo);
+      qs.set('page', String(targetPage));
+      qs.set('limit', String(PAGE_SIZE));
       const res = await fetch(`/api/admin/job-logs?${qs}`);
-      if (!res.ok) throw new Error('Failed to fetch');
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || 'Failed to load job logs.');
       setLogs(data.logs || []);
       setEmployees(data.employees || []);
-    } catch {
-      setError('Failed to load job logs.');
+      setTotalCount(data.summary?.total ?? 0);
+      setTotalAmount(String(data.summary?.totalAmount ?? '0'));
+      setPageSize(data.pagination?.limit ?? PAGE_SIZE);
+      setTotalPages(data.pagination?.totalPages ?? 0);
+      setPage(data.pagination?.page ?? targetPage);
+    } catch (err) {
+      setLogs([]);
+      setTotalCount(0);
+      setTotalPages(0);
+      setTotalAmount('0');
+      setError(err instanceof Error ? err.message : 'Failed to load job logs.');
     } finally {
       setLoading(false);
     }
   }, [search, statusFilter, dateFrom, dateTo]);
 
-  useEffect(() => { fetchLogs(); }, []);
+  useEffect(() => { fetchLogs(undefined, 1); }, []);
 
   // Fetch clients once for the link-client selector
   useEffect(() => {
@@ -434,11 +456,13 @@ export default function JobLogsPage() {
     if (!res.ok) throw new Error('Delete failed');
     setLogs(prev => prev.filter(l => l.id !== id));
     if (expandedId === id) setExpandedId(null);
+    // Reload so the entry count, amount total and page bounds stay exact.
+    await fetchLogs(undefined, page);
   }
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
-    fetchLogs({ search, status: statusFilter, dateFrom, dateTo });
+    fetchLogs({ search, status: statusFilter, dateFrom, dateTo }, 1);
   }
 
   function handleInvoiceGenerated(invoiceId: number) {
@@ -449,7 +473,9 @@ export default function JobLogsPage() {
     }
   }
 
-  const totalAmount = logs.reduce((sum, l) => sum + parseFloat(l.amount || '0'), 0);
+  const totalAmountValue = parseFloat(totalAmount) || 0;
+  const firstRowNumber = totalCount === 0 ? 0 : (page - 1) * pageSize + 1;
+  const lastRowNumber = Math.min(page * pageSize, totalCount);
 
   return (
     <div className="space-y-5">
@@ -460,7 +486,10 @@ export default function JobLogsPage() {
           </div>
           <div>
             <h1 className="text-xl font-bold text-slate-900">Job Log</h1>
-            <p className="text-sm text-slate-500">{logs.length} entries{logs.length > 0 && ` · $${totalAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} total`}</p>
+            <p className="text-sm text-slate-500">
+              {totalCount} {totalCount === 1 ? 'entry' : 'entries'}
+              {totalCount > 0 && ` · $${totalAmountValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} total`}
+            </p>
           </div>
         </div>
       </div>
@@ -511,7 +540,7 @@ export default function JobLogsPage() {
             type="button"
             onClick={() => {
               setSearch(''); setStatusFilter(''); setDateFrom(''); setDateTo('');
-              fetchLogs({ search: '', status: '', dateFrom: '', dateTo: '' });
+              fetchLogs({ search: '', status: '', dateFrom: '', dateTo: '' }, 1);
             }}
             className="px-4 py-2 text-sm border border-slate-300 rounded-lg hover:bg-slate-50 font-medium text-slate-600"
           >
@@ -623,6 +652,33 @@ export default function JobLogsPage() {
                 )}
               </div>
             ))}
+          </div>
+        )}
+
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 bg-slate-50">
+            <p className="text-xs text-slate-500">
+              Showing {firstRowNumber}–{lastRowNumber} of {totalCount}
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1 || loading}
+                onClick={() => fetchLogs(undefined, page - 1)}
+                className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium text-slate-600"
+              >
+                Previous
+              </button>
+              <span className="text-xs text-slate-500">Page {page} of {totalPages}</span>
+              <button
+                type="button"
+                disabled={page >= totalPages || loading}
+                onClick={() => fetchLogs(undefined, page + 1)}
+                className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium text-slate-600"
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
       </div>
