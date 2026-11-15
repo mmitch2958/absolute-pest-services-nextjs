@@ -395,7 +395,7 @@ export default function FieldLogPage() {
   const [jobDate, setJobDate] = useState(new Date().toISOString().split('T')[0]);
 
   const [selectedRateId, setSelectedRateId] = useState<number | null>(null);
-  const [amount, setAmount] = useState('200.00');
+  const [amount, setAmount] = useState('');
   const [rateSearch, setRateSearch] = useState('');
   const [showRateDropdown, setShowRateDropdown] = useState(false);
 
@@ -473,6 +473,7 @@ export default function FieldLogPage() {
     if (!siteLocation.trim()) { setError('Site location is required'); return; }
     if (!servicedArea.trim()) { setError('Serviced area is required'); return; }
     if (!workPerformed.trim()) { setError('Work performed is required'); return; }
+    if (!amount.trim()) { setError('Amount is required'); return; }
 
     setSubmitting(true); setError('');
     try {
@@ -503,7 +504,7 @@ export default function FieldLogPage() {
         setCustomerName(''); setCustomerAddingNew(false); setNewCustomerAddress('');
         setPropertyType('residential'); setSiteLocation(''); setLocationAddingNew(false);
         setSiteAddress(''); setServicedArea(''); setAreaAddingNew(false);
-        setWorkPerformed(''); setSelectedRateId(null); setAmount('200.00');
+        setWorkPerformed(''); setSelectedRateId(null); setAmount('');
         setRateSearch(''); setMaterialEntries([createBlankEntry()]);
         setJobDate(new Date().toISOString().split('T')[0]);
       }, 2500);
