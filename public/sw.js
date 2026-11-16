@@ -79,7 +79,9 @@ async function precacheShell() {
     SHELL_ROUTES.map(async (route) => {
       const key = shellKey(route);
       try {
-        const response = await fetch(new Request(key, { cache: 'reload', credentials: 'same-origin' }));
+        const response = await fetch(
+          new Request(key, { cache: 'reload', credentials: 'same-origin', headers: { accept: 'text/html' } })
+        );
         if (!response.ok || !isHtml(response)) return;
         const html = await response.clone().text();
         for (const url of extractAssetUrls(html)) assetUrls.add(url);
