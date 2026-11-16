@@ -14,6 +14,34 @@ interface Props {
   params: Promise<{ token: string }>;
 }
 
+interface PublicInvoiceRow {
+  id: number;
+  status: string;
+  invoice_number: string;
+  issue_date: string | Date;
+  due_date: string | Date;
+  subtotal: string;
+  tax_total: string;
+  total: string;
+  notes: string | null;
+  paid_at: string | Date | null;
+  void_reason: string | null;
+  client_name: string;
+  client_email: string | null;
+  client_phone: string | null;
+  client_address: string | null;
+}
+
+interface PublicInvoiceLineItem {
+  id: number;
+  description: string;
+  quantity: string;
+  unit_rate: string;
+  line_total: string;
+  service_date: string | Date | null;
+  technician_name: string | null;
+}
+
 const PAYMENT_METHODS = ['Cash', 'Credit', 'Debit', 'Zelle', 'Cash App', 'PayPal'];
 
 const statusColors: Record<string, string> = {
@@ -45,7 +73,7 @@ export default async function PublicInvoicePage({ params }: Props) {
     JOIN clients c ON c.id = i.client_id
     WHERE i.view_token = ${token}
     LIMIT 1
-  `) as any[];
+  `) as unknown as PublicInvoiceRow[];
 
   if (rows.length === 0) notFound();
   const inv = rows[0];
@@ -54,7 +82,7 @@ export default async function PublicInvoicePage({ params }: Props) {
     SELECT * FROM invoice_line_items
     WHERE invoice_id = ${inv.id}
     ORDER BY sort_order ASC
-  `) as any[];
+  `) as unknown as PublicInvoiceLineItem[];
 
   // Mark "viewed" the first time a customer opens it
   if (inv.status === 'sent') {
@@ -125,7 +153,7 @@ export default async function PublicInvoicePage({ params }: Props) {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {lineItems.map((li: any) => (
+              {lineItems.map((li) => (
                 <tr key={li.id}>
                   <td className="py-3 text-gray-800">
                     <div>{li.description}</div>

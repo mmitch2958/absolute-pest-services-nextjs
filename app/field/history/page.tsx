@@ -21,7 +21,7 @@ interface JobLog {
   job_date: string;
   status: string;
   amount: string | null;
-  materials: any;
+  materials: unknown;
   service_rate_id: number | null;
   client_phone: string | null;
   client_email: string | null;
@@ -60,43 +60,73 @@ function formatDate(d: string) {
 function toDateInput(d: string) {
   return new Date(d).toISOString().split('T')[0];
 }
-function formatMaterialEntry(m: any): string | null {
-  if (!m) return null;
-  if (m.type === 'product') return `${m.productName}${m.volume ? ` — ${m.volume} ${m.unit}` : ''}`;
-  if (m.type === 'supplies' && m.items?.length) return m.items.map((i: any) => `${i.name}${i.quantity ? ` ×${i.quantity}` : ''}`).join(', ');
+type StoredMaterial =
+  | { type: 'product'; productName: string; volume: number | null; unit: 'oz' | 'gallons' }
+  | { type: 'supplies'; items: Array<{ name: string; quantity: string }> };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
+function formatMaterialEntry(value: unknown): string | null {
+  if (!isRecord(value)) return null;
+  if (value.type === 'product') {
+    const name = typeof value.productName === 'string' ? value.productName : '';
+    const volume = value.volume == null ? '' : String(value.volume);
+    const unit = typeof value.unit === 'string' ? value.unit : '';
+    return `${name}${volume ? ` — ${volume} ${unit}` : ''}`;
+  }
+  if (value.type === 'supplies' && Array.isArray(value.items)) {
+    const items = value.items.filter(isRecord).map((item) => {
+      const name = typeof item.name === 'string' ? item.name : '';
+      const quantity = item.quantity == null ? '' : String(item.quantity);
+      return `${name}${quantity ? ` ×${quantity}` : ''}`;
+    });
+    return items.length > 0 ? items.join(', ') : null;
+  }
   return null;
 }
-function formatMaterials(m: any): string | null {
-  if (!m) return null;
-  if (Array.isArray(m)) {
-    const parts = m.map(formatMaterialEntry).filter(Boolean);
+function formatMaterials(materials: unknown): string | null {
+  if (!materials) return null;
+  if (Array.isArray(materials)) {
+    const parts = materials.map(formatMaterialEntry).filter((part): part is string => Boolean(part));
     return parts.length > 0 ? parts.join(' · ') : null;
   }
-  return formatMaterialEntry(m);
+  return formatMaterialEntry(materials);
 }
 
 // Convert stored materials (legacy single object OR new array) into editable entries
-function materialsToEntries(m: any): MaterialEntry[] {
-  if (!m) return [];
-  const arr = Array.isArray(m) ? m : [m];
-  return arr.map((entry: any, i: number) => ({
-    id: `${Date.now()}-${i}`,
-    mode: entry.type === 'supplies' ? 'supplies' : 'product',
-    productName: entry.productName ?? '',
-    productVolume: entry.volume != null ? String(entry.volume) : '',
-    productUnit: entry.unit === 'gallons' ? 'gallons' : 'oz',
-    supplyItems: Array.isArray(entry.items)
-      ? entry.items.map((i: any) => ({ name: i.name ?? '', quantity: i.quantity != null ? String(i.quantity) : '1' }))
-      : [],
-  }));
+function materialsToEntries(materials: unknown): MaterialEntry[] {
+  if (!materials) return [];
+  const values = Array.isArray(materials) ? materials : [materials];
+  return values.flatMap((value, index) => {
+    if (!isRecord(value)) return [];
+    return [{
+      id: `${Date.now()}-${index}`,
+      mode: value.type === 'supplies' ? 'supplies' as const : 'product' as const,
+      productName: typeof value.productName === 'string' ? value.productName : '',
+      productVolume: value.volume == null ? '' : String(value.volume),
+      productUnit: value.unit === 'gallons' ? 'gallons' as const : 'oz' as const,
+      supplyItems: Array.isArray(value.items)
+        ? value.items.filter(isRecord).map((item) => ({
+            name: typeof item.name === 'string' ? item.name : '',
+            quantity: item.quantity == null ? '1' : String(item.quantity),
+          }))
+        : [],
+    }];
+  });
 }
 
-function entriesToMaterials(entries: MaterialEntry[]): any[] | null {
+function entriesToMaterials(entries: MaterialEntry[]): StoredMaterial[] | null {
   const active = entries
     .filter(e => e.mode === 'product' ? !!e.productName.trim() : e.supplyItems.some(i => i.name.trim()))
     .map(e => e.mode === 'product'
-      ? { type: 'product', productName: e.productName.trim(), volume: e.productVolume ? parseFloat(e.productVolume) : null, unit: e.productUnit }
-      : { type: 'supplies', items: e.supplyItems.filter(i => i.name.trim()).map(i => ({ name: i.name.trim(), quantity: i.quantity })) }
+      ? { type: 'product' as const, productName: e.productName.trim(), volume: e.productVolume ? parseFloat(e.productVolume) : null, unit: e.productUnit }
+      : { type: 'supplies' as const, items: e.supplyItems.filter(i => i.name.trim()).map(i => ({ name: i.name.trim(), quantity: i.quantity })) }
     );
   return active.length > 0 ? active : null;
 }
@@ -255,8 +285,8 @@ function EditModal({
       const data = await res.json();
       if (!data.success) throw new Error(data.message || 'Update failed');
       onSaved({ ...log, ...data.log });
-    } catch (e: any) {
-      setError(e.message || 'Failed to save changes');
+    } catch (error: unknown) {
+      setError(errorMessage(error, 'Failed to save changes'));
     } finally {
       setSaving(false);
     }
@@ -431,8 +461,8 @@ function SendInvoiceModal({
       if (!res.ok) throw new Error(data.error || 'Send failed');
       setDone(true);
       setTimeout(() => onSent(log.id), 1200);
-    } catch (e: any) {
-      setError(e.message || 'Failed to send invoice');
+    } catch (error: unknown) {
+      setError(errorMessage(error, 'Failed to send invoice'));
     } finally {
       setSending(false);
     }
@@ -582,8 +612,8 @@ function DeleteConfirm({
       const data = await res.json();
       if (!data.success) throw new Error(data.message || 'Delete failed');
       onDeleted(log.id);
-    } catch (e: any) {
-      setError(e.message || 'Failed to delete');
+    } catch (error: unknown) {
+      setError(errorMessage(error, 'Failed to delete'));
       setDeleting(false);
     }
   }
@@ -633,8 +663,6 @@ export default function FieldHistoryPage() {
   const [cacheNotice, setCacheNotice] = useState('');
 
   async function loadLogs(employeeId: number | null) {
-    setLoading(true);
-    setCacheNotice('');
     try {
       const response = await fetch('/api/field/job-logs');
       const data = await response.json();
@@ -663,9 +691,9 @@ export default function FieldHistoryPage() {
     const stored = localStorage.getItem('fieldEmployee');
     if (!stored) { router.push('/field'); return; }
     const parsed = JSON.parse(stored);
-    setEmployee(parsed);
-    void loadLogs(parsed?.id ?? null);
-  }, []);
+    queueMicrotask(() => setEmployee(parsed));
+    queueMicrotask(() => { void loadLogs(parsed?.id ?? null); });
+  }, [router]);
 
   if (!employee) {
     return <div className="fixed inset-0 z-50 bg-slate-50 flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-slate-400" /></div>;

@@ -151,7 +151,7 @@ export default function ReminderSettingsPage() {
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
   const [logs, setLogs] = useState<LogsResponse | null>(null);
-  const [logsLoading, setLogsLoading] = useState(false);
+  const [logsLoading, setLogsLoading] = useState(true);
   const [logsError, setLogsError] = useState('');
 
   const [inspectionId, setInspectionId] = useState('');
@@ -163,8 +163,6 @@ export default function ReminderSettingsPage() {
   const [sendOutcome, setSendOutcome] = useState<SendOutcome | null>(null);
 
   const loadSettings = useCallback(async () => {
-    setLoading(true);
-    setError('');
     try {
       const response = await fetch('/api/admin/settings/reminders', { cache: 'no-store' });
       const data = await response.json();
@@ -181,8 +179,6 @@ export default function ReminderSettingsPage() {
   }, []);
 
   const loadLogs = useCallback(async () => {
-    setLogsLoading(true);
-    setLogsError('');
     const params = new URLSearchParams({ kind, page: String(page), pageSize: '25' });
     if (status !== 'all') params.set('status', status);
     if (search.trim()) params.set('search', search.trim());
@@ -210,12 +206,17 @@ export default function ReminderSettingsPage() {
   }, [kind, page, status, search, dateFrom, dateTo, channel, reminderType]);
 
   useEffect(() => {
-    loadSettings();
+    queueMicrotask(() => { void loadSettings(); });
   }, [loadSettings]);
 
   useEffect(() => {
-    loadLogs();
+    queueMicrotask(() => { void loadLogs(); });
   }, [loadLogs]);
+
+  function beginLogsRefresh() {
+    setLogsLoading(true);
+    setLogsError('');
+  }
 
   const hourOptions = useMemo(() => HOURS.map((hour) => ({ value: hour, label: hourLabel(hour) })), []);
 
@@ -284,6 +285,7 @@ export default function ReminderSettingsPage() {
         setSendError(data?.error || 'The reminder was not sent.');
         return;
       }
+      beginLogsRefresh();
       loadLogs();
     } catch {
       setSendError('Could not send the reminder.');
@@ -665,6 +667,7 @@ export default function ReminderSettingsPage() {
                   key={value}
                   type="button"
                   onClick={() => {
+                    if (kind !== value) beginLogsRefresh();
                     setKind(value);
                     setStatus('all');
                     setPage(1);
@@ -684,6 +687,7 @@ export default function ReminderSettingsPage() {
               className={inputClass}
               value={status}
               onChange={(event) => {
+                beginLogsRefresh();
                 setStatus(event.target.value);
                 setPage(1);
               }}
@@ -711,6 +715,7 @@ export default function ReminderSettingsPage() {
                   className={inputClass}
                   value={channel}
                   onChange={(event) => {
+                    beginLogsRefresh();
                     setChannel(event.target.value);
                     setPage(1);
                   }}
@@ -724,6 +729,7 @@ export default function ReminderSettingsPage() {
                   className={inputClass}
                   value={reminderType}
                   onChange={(event) => {
+                    beginLogsRefresh();
                     setReminderType(event.target.value);
                     setPage(1);
                   }}
@@ -740,6 +746,7 @@ export default function ReminderSettingsPage() {
               placeholder="Name, email or phone"
               value={search}
               onChange={(event) => {
+                beginLogsRefresh();
                 setSearch(event.target.value);
                 setPage(1);
               }}
@@ -751,6 +758,7 @@ export default function ReminderSettingsPage() {
                 className={inputClass}
                 value={dateFrom}
                 onChange={(event) => {
+                  beginLogsRefresh();
                   setDateFrom(event.target.value);
                   setPage(1);
                 }}
@@ -761,6 +769,7 @@ export default function ReminderSettingsPage() {
                 className={inputClass}
                 value={dateTo}
                 onChange={(event) => {
+                  beginLogsRefresh();
                   setDateTo(event.target.value);
                   setPage(1);
                 }}
@@ -831,7 +840,10 @@ export default function ReminderSettingsPage() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
+                onClick={() => {
+                  beginLogsRefresh();
+                  setPage((current) => Math.max(1, current - 1));
+                }}
                 disabled={!logs || logs.page <= 1 || logsLoading}
                 className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
@@ -839,7 +851,10 @@ export default function ReminderSettingsPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setPage((current) => current + 1)}
+                onClick={() => {
+                  beginLogsRefresh();
+                  setPage((current) => current + 1);
+                }}
                 disabled={!logs || logs.page >= logs.pages || logsLoading}
                 className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >

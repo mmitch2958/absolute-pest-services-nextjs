@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Search, Loader2, ClipboardList, ChevronDown, ChevronUp, Trash2, MapPin, User, Calendar, DollarSign, FileText, Package, ExternalLink, Camera } from 'lucide-react';
 import InvoicePrompt from '@/components/admin/InvoicePrompt';
-import Link from 'next/link';
 
 interface JobLog {
   id: number;
@@ -21,11 +20,9 @@ interface JobLog {
   employee_id: number | null;
   employee_name: string | null;
   amount: string | null;
-  materials: any;
+  materials: unknown;
   created_at: string;
 }
-
-interface Employee { id: number; name: string; }
 
 interface ClientOption { id: number; name: string; }
 
@@ -68,14 +65,25 @@ function formatDate(d: string) {
   return new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-function formatMaterials(materials: any): string | null {
-  if (!materials) return null;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function formatMaterials(materials: unknown): string | null {
+  if (!isRecord(materials)) return null;
   if (materials.type === 'product') {
-    const vol = materials.volume ? ` — ${materials.volume} ${materials.unit}` : '';
-    return `${materials.productName}${vol}`;
+    const name = typeof materials.productName === 'string' ? materials.productName : '';
+    const volume = materials.volume == null ? '' : String(materials.volume);
+    const unit = typeof materials.unit === 'string' ? materials.unit : '';
+    const vol = volume ? ` — ${volume} ${unit}` : '';
+    return `${name}${vol}`;
   }
   if (materials.type === 'supplies' && Array.isArray(materials.items) && materials.items.length > 0) {
-    return materials.items.map((i: any) => `${i.name}${i.quantity ? ` ×${i.quantity}` : ''}`).join(', ');
+    return materials.items.filter(isRecord).map((item) => {
+      const name = typeof item.name === 'string' ? item.name : '';
+      const quantity = item.quantity == null ? '' : String(item.quantity);
+      return `${name}${quantity ? ` ×${quantity}` : ''}`;
+    }).join(', ');
   }
   return null;
 }
@@ -121,9 +129,8 @@ function JobLogPhotoStrip({ logId }: { logId: number }) {
   );
 }
 
-function RowDetail({ log, employees, clients, onStatusChange, onClientChange, onDelete, onInvoiceGenerated }: {
+function RowDetail({ log, clients, onStatusChange, onClientChange, onDelete, onInvoiceGenerated }: {
   log: JobLog;
-  employees: Employee[];
   clients: ClientOption[];
   onStatusChange: (id: number, status: string) => Promise<void>;
   onClientChange: (id: number, clientId: number | null) => Promise<void>;
@@ -137,12 +144,13 @@ function RowDetail({ log, employees, clients, onStatusChange, onClientChange, on
   const [notesSaving, setNotesSaving] = useState(false);
   const [showInvoicePrompt, setShowInvoicePrompt] = useState(false);
   const [existingInvoice, setExistingInvoice] = useState<JobLogInvoice | null>(null);
-  const [checkingInvoice, setCheckingInvoice] = useState(false);
+  const [checkingInvoice, setCheckingInvoice] = useState(
+    log.status === 'completed' || log.status === 'invoiced',
+  );
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState('');
 
-  async function checkExistingInvoice() {
-    setCheckingInvoice(true);
+  const checkExistingInvoice = useCallback(async () => {
     try {
       const res = await fetch(`/api/admin/invoices?jobLogId=${log.id}`);
       const data = await res.json();
@@ -154,16 +162,19 @@ function RowDetail({ log, employees, clients, onStatusChange, onClientChange, on
       }
     } catch {}
     finally { setCheckingInvoice(false); }
-  }
+  }, [log.id]);
 
   useEffect(() => {
     if (log.status === 'completed' || log.status === 'invoiced') {
-      checkExistingInvoice();
+      queueMicrotask(() => { void checkExistingInvoice(); });
     }
-  }, [log.id, log.status]);
+  }, [checkExistingInvoice, log.status]);
 
   async function handleStatus(newStatus: string) {
     const wasCompleted = log.status === 'completed';
+    if (newStatus === 'completed' || newStatus === 'invoiced') {
+      setCheckingInvoice(true);
+    }
     setSaving(true);
     try {
       await onStatusChange(log.id, newStatus);
@@ -391,7 +402,6 @@ function RowDetail({ log, employees, clients, onStatusChange, onClientChange, on
 
 export default function JobLogsPage() {
   const [logs, setLogs] = useState<JobLog[]>([]);
-  const [employees, setEmployees] = useState<Employee[]>([]);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -408,25 +418,21 @@ export default function JobLogsPage() {
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
 
   const fetchLogs = useCallback(async (
-    params?: { search?: string; status?: string; dateFrom?: string; dateTo?: string },
+    params: { search: string; status: string; dateFrom: string; dateTo: string },
     targetPage = 1,
   ) => {
-    setLoading(true);
-    setError('');
     try {
-      const p = params ?? { search, status: statusFilter, dateFrom, dateTo };
       const qs = new URLSearchParams();
-      if (p.search) qs.set('search', p.search);
-      if (p.status) qs.set('status', p.status);
-      if (p.dateFrom) qs.set('dateFrom', p.dateFrom);
-      if (p.dateTo) qs.set('dateTo', p.dateTo);
+      if (params.search) qs.set('search', params.search);
+      if (params.status) qs.set('status', params.status);
+      if (params.dateFrom) qs.set('dateFrom', params.dateFrom);
+      if (params.dateTo) qs.set('dateTo', params.dateTo);
       qs.set('page', String(targetPage));
       qs.set('limit', String(PAGE_SIZE));
       const res = await fetch(`/api/admin/job-logs?${qs}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error || 'Failed to load job logs.');
       setLogs(data.logs || []);
-      setEmployees(data.employees || []);
       setTotalCount(data.summary?.total ?? 0);
       setTotalAmount(String(data.summary?.totalAmount ?? '0'));
       setPageSize(data.pagination?.limit ?? PAGE_SIZE);
@@ -441,9 +447,13 @@ export default function JobLogsPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter, dateFrom, dateTo]);
+  }, []);
 
-  useEffect(() => { fetchLogs(undefined, 1); }, []);
+  useEffect(() => {
+    queueMicrotask(() => {
+      void fetchLogs({ search: '', status: '', dateFrom: '', dateTo: '' }, 1);
+    });
+  }, [fetchLogs]);
 
   // Fetch clients once for the link-client selector
   useEffect(() => {
@@ -505,15 +515,20 @@ export default function JobLogsPage() {
     setLogs(prev => prev.filter(l => l.id !== id));
     if (expandedId === id) setExpandedId(null);
     // Reload so the entry count, amount total and page bounds stay exact.
-    await fetchLogs(undefined, page);
+    setLoading(true);
+    setError('');
+    await fetchLogs({ search, status: statusFilter, dateFrom, dateTo }, page);
   }
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
+    setLoading(true);
+    setError('');
     fetchLogs({ search, status: statusFilter, dateFrom, dateTo }, 1);
   }
 
   function handleInvoiceGenerated(invoiceId: number) {
+    void invoiceId;
     // Refresh expanded log
     if (expandedId) {
       setExpandedId(null);
@@ -588,6 +603,8 @@ export default function JobLogsPage() {
             type="button"
             onClick={() => {
               setSearch(''); setStatusFilter(''); setDateFrom(''); setDateTo('');
+              setLoading(true);
+              setError('');
               fetchLogs({ search: '', status: '', dateFrom: '', dateTo: '' }, 1);
             }}
             className="px-4 py-2 text-sm border border-slate-300 rounded-lg hover:bg-slate-50 font-medium text-slate-600"
@@ -690,7 +707,6 @@ export default function JobLogsPage() {
                 {expandedId === log.id && (
                   <RowDetail
                     log={log}
-                    employees={employees}
                     clients={clients}
                     onStatusChange={handleStatusChange}
                     onClientChange={handleClientChange}
@@ -712,7 +728,11 @@ export default function JobLogsPage() {
               <button
                 type="button"
                 disabled={page <= 1 || loading}
-                onClick={() => fetchLogs(undefined, page - 1)}
+                onClick={() => {
+                  setLoading(true);
+                  setError('');
+                  fetchLogs({ search, status: statusFilter, dateFrom, dateTo }, page - 1);
+                }}
                 className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium text-slate-600"
               >
                 Previous
@@ -721,7 +741,11 @@ export default function JobLogsPage() {
               <button
                 type="button"
                 disabled={page >= totalPages || loading}
-                onClick={() => fetchLogs(undefined, page + 1)}
+                onClick={() => {
+                  setLoading(true);
+                  setError('');
+                  fetchLogs({ search, status: statusFilter, dateFrom, dateTo }, page + 1);
+                }}
                 className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium text-slate-600"
               >
                 Next

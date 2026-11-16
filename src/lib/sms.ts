@@ -22,6 +22,10 @@ function getClient() {
   return twilio(accountSid, authToken);
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 async function sendOne(to: string, body: string): Promise<void> {
   const client = getClient();
   if (!client || !fromNumber) {
@@ -31,8 +35,8 @@ async function sendOne(to: string, body: string): Promise<void> {
   try {
     await client.messages.create({ from: fromNumber, to, body });
     console.log('[sms] Sent to', to);
-  } catch (err: any) {
-    console.error('[sms] Failed to send to', to, err?.message ?? err);
+  } catch (err: unknown) {
+    console.error('[sms] Failed to send to', to, errorMessage(err));
   }
 }
 
@@ -82,9 +86,10 @@ export async function sendInvoiceSMSToCustomer(data: {
   try {
     await client.messages.create({ from: fromNumber, to, body });
     return { success: true };
-  } catch (err: any) {
-    console.error('[sms] sendInvoiceSMSToCustomer failed:', err?.message ?? err);
-    return { success: false, error: err?.message || 'SMS send failed' };
+  } catch (err: unknown) {
+    const message = errorMessage(err);
+    console.error('[sms] sendInvoiceSMSToCustomer failed:', message);
+    return { success: false, error: message || 'SMS send failed' };
   }
 }
 
@@ -153,8 +158,9 @@ export async function sendAppointmentReminderSMS(
   try {
     await client.messages.create({ from: fromNumber, to, body });
     return { success: true };
-  } catch (err: any) {
-    console.error('[sms] sendAppointmentReminderSMS failed:', err?.message ?? err);
-    return { success: false, error: err?.message || 'SMS send failed' };
+  } catch (err: unknown) {
+    const message = errorMessage(err);
+    console.error('[sms] sendAppointmentReminderSMS failed:', message);
+    return { success: false, error: message || 'SMS send failed' };
   }
 }

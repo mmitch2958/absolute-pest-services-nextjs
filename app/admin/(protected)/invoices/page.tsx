@@ -1,7 +1,15 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Search, Plus, X, Loader2, Send, CheckCircle, Ban, FileText, AlertTriangle, Download } from 'lucide-react';
+import { Plus, X, Loader2, Send, CheckCircle, Ban, FileText, Download } from 'lucide-react';
+import Link from 'next/link';
+
+type InvoiceAction = 'send' | 'paid' | 'void';
+interface InvoiceActionData {
+  paymentAmount?: string;
+  paymentMethod?: string;
+  voidReason?: string;
+}
 
 interface Invoice {
   id: number;
@@ -47,7 +55,7 @@ type Tab = typeof TABS[number];
 function DetailModal({ invoice, onClose, onAction, loading }: {
   invoice: Invoice & { lineItems?: LineItem[] };
   onClose: () => void;
-  onAction: (action: string, data?: any) => Promise<void>;
+  onAction: (action: InvoiceAction, data?: InvoiceActionData) => Promise<void>;
   loading: boolean;
 }) {
   const [showVoidReason, setShowVoidReason] = useState(false);
@@ -225,7 +233,6 @@ export default function InvoicesPage() {
   const [summary, setSummary] = useState({ totalOutstanding: 0, totalOverdue: 0, totalPaidThisMonth: 0 });
 
   const fetchInvoices = useCallback(async () => {
-    setLoading(true);
     try {
       const params = new URLSearchParams();
       if (activeTab !== 'All') params.set('status', activeTab.toLowerCase());
@@ -250,7 +257,9 @@ export default function InvoicesPage() {
     finally { setLoading(false); }
   }, [activeTab]);
 
-  useEffect(() => { fetchInvoices(); }, [fetchInvoices]);
+  useEffect(() => {
+    queueMicrotask(() => { void fetchInvoices(); });
+  }, [fetchInvoices]);
 
   async function openDetail(invoice: Invoice) {
     setSelectedInvoice(invoice);
@@ -264,7 +273,7 @@ export default function InvoicesPage() {
     } catch (err) { console.error(err); }
   }
 
-  async function handleAction(action: string, data?: any) {
+  async function handleAction(action: InvoiceAction, data?: InvoiceActionData) {
     if (!selectedInvoice) return;
     setActionLoading(true);
     try {
@@ -304,6 +313,7 @@ export default function InvoicesPage() {
         }
       }
       setSelectedInvoice(null);
+      setLoading(true);
       await fetchInvoices();
     } catch (err) { console.error(err); }
     finally { setActionLoading(false); }
@@ -313,10 +323,10 @@ export default function InvoicesPage() {
     <div>
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Invoices</h1>
-        <a href="/admin/invoices/new"
+        <Link href="/admin/invoices/new"
           className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-green-600 rounded-lg hover:bg-green-700 transition-colors w-fit">
           <Plus className="w-4 h-4" /> New Invoice
-        </a>
+        </Link>
       </div>
 
       {/* Summary Cards */}
@@ -336,7 +346,10 @@ export default function InvoicesPage() {
       {/* Tabs */}
       <div className="flex gap-1 mb-4 border-b border-gray-200">
         {TABS.map(tab => (
-          <button key={tab} onClick={() => setActiveTab(tab)}
+          <button key={tab} onClick={() => {
+            setLoading(true);
+            setActiveTab(tab);
+          }}
             className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
               activeTab === tab
                 ? 'border-green-600 text-green-700'

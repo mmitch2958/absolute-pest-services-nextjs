@@ -62,7 +62,7 @@ export async function PATCH(
     const body = await request.json();
 
     // Map camelCase client payload fields to snake_case DB columns
-    const updates: Record<string, any> = {};
+    const updates: Record<string, unknown> = {};
     if (body.name !== undefined) updates.name = body.name;
     if (body.email !== undefined) updates.email = body.email;
     if (body.phone !== undefined) updates.phone = body.phone;

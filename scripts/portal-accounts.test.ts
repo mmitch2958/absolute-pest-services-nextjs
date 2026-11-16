@@ -206,7 +206,7 @@ test('a successful sign-in clears the failures for that key', () => {
 });
 
 test('one account being blocked does not block another', () => {
-  let now = 0;
+  const now = 0;
   const tracker = createLoginAttemptTracker({ maxAttempts: 2, windowMs: 60_000, now: () => now });
   const blocked = loginAttemptKey('1.2.3.4', 'a@b.co');
   const other = loginAttemptKey('1.2.3.4', 'c@d.co');

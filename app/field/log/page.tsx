@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ClipboardList, History, LogOut, Loader2, CheckCircle2, Calendar,
@@ -67,6 +67,10 @@ const PEST_SUPPLIES = [
 const NEW_OPTION = '__NEW__';
 const inputBase = 'w-full h-12 px-3 text-base text-black border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-green-500/50';
 
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
 function createBlankEntry(): MaterialEntry {
   return {
     id: Math.random().toString(36).slice(2),
@@ -78,7 +82,7 @@ function createBlankEntry(): MaterialEntry {
   };
 }
 
-function FieldNav({ employee, active }: { employee: Employee | null; active: string }) {
+function FieldNav({ active }: { active: string }) {
   const router = useRouter();
   async function logout() {
     await fetch('/api/field/logout', { method: 'POST' });
@@ -115,11 +119,14 @@ function SmartField({
 }) {
   const [newValue, setNewValue] = useState('');
 
-  useEffect(() => { if (!isAddingNew) setNewValue(''); }, [isAddingNew]);
+  function setAddingNew(next: boolean) {
+    if (!next) setNewValue('');
+    onSetAddingNew(next);
+  }
 
   useEffect(() => {
     if (options.length === 0 && !isAddingNew) onSetAddingNew(true);
-  }, [options.length]);
+  }, [options.length, isAddingNew, onSetAddingNew]);
 
   const hasOptions = options.length > 0;
   const selectVal = options.includes(value) ? value : isAddingNew ? NEW_OPTION : '';
@@ -132,11 +139,11 @@ function SmartField({
           value={selectVal}
           onChange={e => {
             if (e.target.value === NEW_OPTION) {
-              onSetAddingNew(true);
+              setAddingNew(true);
               setNewValue('');
               onChange('');
             } else {
-              onSetAddingNew(false);
+              setAddingNew(false);
               setNewValue('');
               onChange(e.target.value);
             }
@@ -426,34 +433,13 @@ export default function FieldLogPage() {
   const [photoDrafts, setPhotoDrafts] = useState<Array<{ id: string; file: File; preview: string; caption: string }>>([]);
   const [photoError, setPhotoError] = useState('');
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const syncingRef = useRef(false);
 
-  useEffect(() => {
-    const stored = localStorage.getItem('fieldEmployee');
-    if (!stored) { router.push('/field'); return; }
-    setEmployee(JSON.parse(stored));
-    fetch('/api/field/suggestions').then(r => r.json()).then(d => { if (d.success) setSuggestions(d); }).catch(() => {});
-    fetch('/api/field/service-rates').then(r => r.json()).then(d => { if (d.success) setServiceRates(d.rates); }).catch(() => {});
-    void refreshPendingCount();
-    setOffline(isOfflineMode());
-
-    function handleConnectionChange() {
-      const nowOffline = isOfflineMode();
-      setOffline(nowOffline);
-      if (!nowOffline) void runSync();
-    }
-    window.addEventListener('online', handleConnectionChange);
-    window.addEventListener('offline', handleConnectionChange);
-    return () => {
-      window.removeEventListener('online', handleConnectionChange);
-      window.removeEventListener('offline', handleConnectionChange);
-    };
-  }, []);
-
-  async function refreshPendingCount() {
+  const refreshPendingCount = useCallback(async (employeeId: number | null) => {
     try {
       const [logs, photos] = await Promise.all([
-        pendingJobLogCount(employee?.id ?? null),
-        pendingPhotoCount(employee?.id ?? null),
+        pendingJobLogCount(employeeId),
+        pendingPhotoCount(employeeId),
       ]);
       setPendingCount(logs);
       setPendingPhotos(photos);
@@ -461,21 +447,22 @@ export default function FieldLogPage() {
       setPendingCount(0);
       setPendingPhotos(0);
     }
-  }
+  }, []);
 
-  async function runSync() {
-    if (syncing) return;
+  const runSync = useCallback(async (employeeId: number | null) => {
+    if (syncingRef.current) return;
     if (isOfflineMode()) {
       setSyncNotice('No connection yet. Saved job logs will send when you are back online.');
       return;
     }
+    syncingRef.current = true;
     setSyncing(true);
     setSyncNotice('');
     try {
-      const summary = await syncPendingJobLogs(employee?.id ?? null);
+      const summary = await syncPendingJobLogs(employeeId);
       // Photos can only go after their job log exists, so they run second.
-      const photos = await syncPendingPhotos(employee?.id ?? null);
-      await refreshPendingCount();
+      const photos = await syncPendingPhotos(employeeId);
+      await refreshPendingCount(employeeId);
       const sent = summary.created + summary.duplicate;
       const photosSent = photos.uploaded;
       if (summary.failed > 0) {
@@ -491,9 +478,37 @@ export default function FieldLogPage() {
     } catch {
       setSyncNotice('Could not reach the office. The job logs stay on this device.');
     } finally {
+      syncingRef.current = false;
       setSyncing(false);
     }
-  }
+  }, [refreshPendingCount]);
+
+  useEffect(() => {
+    const stored = localStorage.getItem('fieldEmployee');
+    if (!stored) { router.push('/field'); return; }
+    const parsedEmployee = JSON.parse(stored) as Employee;
+    queueMicrotask(() => {
+      setEmployee(parsedEmployee);
+      void refreshPendingCount(parsedEmployee.id);
+    });
+    fetch('/api/field/suggestions').then(r => r.json()).then(d => { if (d.success) setSuggestions(d); }).catch(() => {});
+    fetch('/api/field/service-rates').then(r => r.json()).then(d => { if (d.success) setServiceRates(d.rates); }).catch(() => {});
+    queueMicrotask(() => setOffline(isOfflineMode()));
+  }, [router, refreshPendingCount]);
+
+  useEffect(() => {
+    function handleConnectionChange() {
+      const nowOffline = isOfflineMode();
+      setOffline(nowOffline);
+      if (!nowOffline) void runSync(employee?.id ?? null);
+    }
+    window.addEventListener('online', handleConnectionChange);
+    window.addEventListener('offline', handleConnectionChange);
+    return () => {
+      window.removeEventListener('online', handleConnectionChange);
+      window.removeEventListener('offline', handleConnectionChange);
+    };
+  }, [employee?.id, runSync]);
 
   function resetForm() {
     setCustomerName(''); setCustomerAddingNew(false); setNewCustomerAddress('');
@@ -619,7 +634,7 @@ export default function FieldLogPage() {
     }
     setSavedOffline(true);
     setSubmitted(true);
-    await refreshPendingCount();
+    await refreshPendingCount(employee?.id ?? null);
     setTimeout(() => { setSubmitted(false); resetForm(); }, 4000);
   }
 
@@ -686,8 +701,8 @@ export default function FieldLogPage() {
 
       setSubmitted(true);
       setTimeout(() => { setSubmitted(false); resetForm(); }, 2500);
-    } catch (err: any) {
-      setError(err.message || 'Failed to submit. Try again.');
+    } catch (err: unknown) {
+      setError(errorMessage(err, 'Failed to submit. Try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -755,7 +770,7 @@ export default function FieldLogPage() {
               </div>
               <button
                 type="button"
-                onClick={() => void runSync()}
+                onClick={() => void runSync(employee?.id ?? null)}
                 disabled={syncing}
                 className="flex items-center gap-1 rounded-lg bg-white/70 border border-current px-2 py-1 font-medium disabled:opacity-60"
               >
@@ -1025,7 +1040,7 @@ export default function FieldLogPage() {
         </form>
       </div>
 
-      <FieldNav employee={employee} active="/field/log" />
+      <FieldNav active="/field/log" />
     </div>
   );
 }

@@ -114,8 +114,6 @@ export default function ReportsPage() {
   const [summary, setSummary] = useState({ jobCount: 0, jobAmount: '0', invoicedTotal: '0', paidTotal: '0' });
 
   const fetchReports = useCallback(async (next: AppliedFilters, targetPage = 1) => {
-    setLoading(true);
-    setError('');
     try {
       const qs = filtersToQuery(next, { page: String(targetPage), limit: String(PAGE_SIZE) });
       const res = await fetch(`/api/admin/reports?${qs}`);
@@ -139,21 +137,29 @@ export default function ReportsPage() {
     }
   }, []);
 
-  useEffect(() => { fetchReports(EMPTY_FILTERS, 1); }, [fetchReports]);
+  useEffect(() => {
+    queueMicrotask(() => { void fetchReports(EMPTY_FILTERS, 1); });
+  }, [fetchReports]);
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    setLoading(true);
+    setError('');
     fetchReports(filters, 1);
   }
 
   function handleClear() {
     setFilters(EMPTY_FILTERS);
+    setLoading(true);
+    setError('');
     fetchReports(EMPTY_FILTERS, 1);
   }
 
   function handleThisMonth() {
     const range = { ...filters, dateFrom: monthStart(), dateTo: today() };
     setFilters(range);
+    setLoading(true);
+    setError('');
     fetchReports(range, 1);
   }
 
@@ -363,7 +369,11 @@ export default function ReportsPage() {
               <button
                 type="button"
                 disabled={page <= 1 || loading}
-                onClick={() => fetchReports(applied, page - 1)}
+                onClick={() => {
+                  setLoading(true);
+                  setError('');
+                  fetchReports(applied, page - 1);
+                }}
                 className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium text-slate-600"
               >
                 Previous
@@ -372,7 +382,11 @@ export default function ReportsPage() {
               <button
                 type="button"
                 disabled={page >= totalPages || loading}
-                onClick={() => fetchReports(applied, page + 1)}
+                onClick={() => {
+                  setLoading(true);
+                  setError('');
+                  fetchReports(applied, page + 1);
+                }}
                 className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium text-slate-600"
               >
                 Next

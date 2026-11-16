@@ -68,8 +68,6 @@ export default function PortalAccountsPage() {
   }, [search]);
 
   const fetchAccounts = useCallback(async () => {
-    setLoading(true);
-    setLoadError('');
     try {
       const params = new URLSearchParams();
       if (debouncedSearch) params.set('search', debouncedSearch);
@@ -85,17 +83,13 @@ export default function PortalAccountsPage() {
   }, [debouncedSearch]);
 
   useEffect(() => {
-    fetchAccounts();
+    queueMicrotask(() => { void fetchAccounts(); });
   }, [fetchAccounts]);
 
   useEffect(() => {
     const query = clientQuery.trim();
-    if (!query) {
-      setClientOptions([]);
-      return;
-    }
+    if (!query) return;
     let cancelled = false;
-    setClientSearching(true);
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(
@@ -166,6 +160,7 @@ export default function PortalAccountsPage() {
       setForm(emptyForm);
       setClientQuery('');
       setSelectedClient(null);
+      setLoading(true);
       await fetchAccounts();
     } catch {
       setFormError('Could not create the portal account.');
@@ -246,7 +241,10 @@ export default function PortalAccountsPage() {
               <input
                 value={clientQuery}
                 onChange={(event) => {
-                  setClientQuery(event.target.value);
+                  const nextQuery = event.target.value;
+                  setClientQuery(nextQuery);
+                  setClientSearching(Boolean(nextQuery.trim()));
+                  if (!nextQuery.trim()) setClientOptions([]);
                   if (form.clientId) {
                     setForm((current) => ({ ...current, clientId: '' }));
                     setSelectedClient(null);
@@ -347,7 +345,10 @@ export default function PortalAccountsPage() {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setLoading(true);
+                setSearch(event.target.value);
+              }}
               placeholder="Search accounts"
               className="w-full sm:w-64 rounded-md border border-slate-300 pl-9 pr-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
             />
