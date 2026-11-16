@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import {
   Bug, LayoutDashboard, Users, Wrench, ClipboardCheck,
   Receipt, FileText, Newspaper, Calendar, TrendingUp,
-  LogOut, Menu, X, ClipboardList, Bell, UserRound
+  LogOut, Menu, X, ClipboardList, Bell, UserRound, BarChart3
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -17,6 +17,7 @@ const navItems = [
   { label: 'Inspections', icon: ClipboardCheck, href: '/admin/inspections' },
   { label: 'Job Log', icon: ClipboardList, href: '/admin/job-logs' },
   { label: 'Invoices', icon: Receipt, href: '/admin/invoices' },
+  { label: 'Reports', icon: BarChart3, href: '/admin/reports' },
   { label: 'Contracts', icon: FileText, href: '/admin/contracts' },
   { label: 'Blog', icon: Newspaper, href: '/admin/blog' },
   { label: 'Scheduling', icon: Calendar, href: '/admin/scheduling' },
