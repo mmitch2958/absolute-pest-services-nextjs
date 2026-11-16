@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFieldSession } from '@/lib/field-session';
 import { sql } from '@/lib/db';
+import { isJobLogValidationError, parseAmount, parseJobDate } from '@/lib/job-log-validation';
 
 // Allowed status values for job logs
 const ALLOWED_STATUSES = new Set([
@@ -46,6 +47,11 @@ export async function PATCH(
       return NextResponse.json({ success: false, message: 'Invalid status' }, { status: 400 });
     }
 
+    // Same validation as create: normalize the date and keep the recorded amount
+    // explicit instead of silently re-applying the 200.00 default on edit.
+    const parsedJobDate = parseJobDate(jobDate);
+    const normalizedAmount = parseAmount(amount, { required: true });
+
     const [updated] = await sql`
       UPDATE job_logs SET
         customer_name   = ${customerName},
@@ -53,10 +59,10 @@ export async function PATCH(
         site_address    = ${siteAddress ?? null},
         serviced_area   = ${servicedArea},
         work_performed  = ${workPerformed},
-        job_date        = ${new Date(jobDate).toISOString()},
+        job_date        = ${parsedJobDate.toISOString()},
         status          = ${status ?? 'completed'},
         service_rate_id = ${serviceRateId ?? null},
-        amount          = ${amount ?? '200.00'},
+        amount          = ${normalizedAmount},
         materials       = ${materials ? JSON.stringify(materials) : null}
       WHERE id = ${auth.id} AND employee_id = ${auth.employeeId}
       RETURNING *
@@ -64,6 +70,9 @@ export async function PATCH(
 
     return NextResponse.json({ success: true, log: updated });
   } catch (err) {
+    if (isJobLogValidationError(err)) {
+      return NextResponse.json({ success: false, message: err.message }, { status: 400 });
+    }
     console.error('[field/job-logs/:id] PATCH error:', err);
     return NextResponse.json({ success: false, message: 'Internal server error' }, { status: 500 });
   }
