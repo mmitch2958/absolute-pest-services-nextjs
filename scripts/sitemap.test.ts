@@ -24,7 +24,12 @@ test('includes database posts with their true update timestamp', () => {
   const post = sitemap.find((entry) => entry.url.endsWith('/blog/fall-pest-guide'))
 
   assert.ok(post)
-  assert.equal(post.lastModified?.toISOString(), updatedAt)
+  const lastModified = post.lastModified
+  assert.ok(lastModified)
+  assert.equal(
+    lastModified instanceof Date ? lastModified.toISOString() : new Date(lastModified).toISOString(),
+    updatedAt,
+  )
 })
 
 test('does not create duplicate URLs or include malformed post slugs', () => {
