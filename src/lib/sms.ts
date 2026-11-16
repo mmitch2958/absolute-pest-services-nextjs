@@ -108,3 +108,53 @@ export async function sendJobLogSMS(data: {
     `Date: ${formatted}`;
   await sendToAll(body);
 }
+
+// ---------------------------------------------------------------------------
+// Customer reminders (ported from the legacy APS reminder service)
+// ---------------------------------------------------------------------------
+
+export function isSMSConfigured(): boolean {
+  return Boolean(accountSid && authToken && fromNumber);
+}
+
+export interface AppointmentReminderSMS {
+  phone: string;
+  serviceType: string;
+  appointmentDate: Date;
+  address?: string | null;
+  reminderType: '24h' | 'same_day';
+}
+
+/** One-off reminder text to a customer's mobile number. */
+export async function sendAppointmentReminderSMS(
+  data: AppointmentReminderSMS,
+): Promise<{ success: boolean; error?: string }> {
+  const client = getClient();
+  if (!client || !fromNumber) {
+    return { success: false, error: 'SMS service not configured' };
+  }
+  const to = toE164(data.phone);
+  if (!to) return { success: false, error: 'Invalid phone number' };
+
+  const when = new Date(data.appointmentDate).toLocaleString('en-US', {
+    timeZone: 'America/New_York',
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  const lead = data.reminderType === '24h' ? 'Reminder: your' : 'Today: your';
+  const body =
+    `Absolute Pest Services ${lead} ${data.serviceType} appointment is ${when}.` +
+    `${data.address ? ` Address: ${data.address}.` : ''}` +
+    ` To reschedule, call (484) 643-2225. Reply STOP to unsubscribe.`;
+
+  try {
+    await client.messages.create({ from: fromNumber, to, body });
+    return { success: true };
+  } catch (err: any) {
+    console.error('[sms] sendAppointmentReminderSMS failed:', err?.message ?? err);
+    return { success: false, error: err?.message || 'SMS send failed' };
+  }
+}

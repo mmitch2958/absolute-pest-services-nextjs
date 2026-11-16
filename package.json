@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "concurrently \"next start -p 5000\" \"node server/cron.ts\"",
     "lint": "eslint",
-    "test:dependencies": "node --import tsx --test scripts/dependency-security.test.ts scripts/sendgrid.test.ts"
+    "test:dependencies": "node --import tsx --test scripts/dependency-security.test.ts scripts/sendgrid.test.ts",
+    "test:reminders": "node --test scripts/reminder-rules.test.ts scripts/unsubscribe-token.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",
