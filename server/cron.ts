@@ -15,25 +15,15 @@
  */
 
 import { sql } from '../src/lib/db';
-import { sendAppointmentReminderEmail, sendReviewRequestEmail } from '../src/lib/email';
+import { sendReviewRequestEmail } from '../src/lib/email';
 import {
-  isSMSConfigured,
-  sendAppointmentReminderSMS,
-} from '../src/lib/sms';
-import {
-  classifyReminderWindow,
   evaluateReviewRequest,
   parseReminderSettings,
   parseReviewSettings,
-  planReminderChannels,
   reminderJobEnabled,
-  unsubscribeUrlFor,
-  type ReminderChannel,
   type ReminderType,
 } from '../src/lib/reminder-rules';
-import { createUnsubscribeToken, unsubscribeSecret } from '../src/lib/unsubscribe-token';
-
-const BASE_URL = process.env.BASE_URL || process.env.NEXT_PUBLIC_BASE_URL || 'https://absolutepestservices.com';
+import { loadReminderContext, sendInspectionReminder } from '../src/lib/reminder-send';
 
 // ---------------------------------------------------------------------------
 // Time helpers (Eastern Time)
@@ -297,77 +287,15 @@ async function dispatchReviewRequests(): Promise<void> {
 
 interface ReminderCandidate {
   id: number;
-  first_name: string;
-  last_name: string;
-  phone: string | null;
-  email: string | null;
-  address: string | null;
-  city: string | null;
-  service_type: string;
-  preferred_date: Date;
-}
-
-interface OptOutRow {
-  email: string | null;
-  phone: string | null;
-  opt_out_type: string;
-}
-
-function normalizePhone(value: string): string {
-  return value.replace(/\D/g, '').slice(-10);
-}
-
-async function logReminder(
-  appointmentId: number,
-  reminderType: ReminderType,
-  channel: ReminderChannel,
-  email: string | null,
-  phone: string | null,
-  success: boolean,
-  errorMessage: string | null,
-): Promise<void> {
-  await sql`
-    INSERT INTO reminder_logs (
-      appointment_type, appointment_id, reminder_type, channel,
-      recipient_email, recipient_phone, sent_at, success, error_message
-    ) VALUES (
-      'inspection',
-      ${appointmentId},
-      ${reminderType},
-      ${channel},
-      ${email},
-      ${phone},
-      NOW(),
-      ${success},
-      ${errorMessage}
-    )
-  `;
-}
-
-async function alreadySent(
-  appointmentId: number,
-  reminderType: ReminderType,
-): Promise<Set<ReminderChannel>> {
-  const rows = (await sql`
-    SELECT channel
-    FROM reminder_logs
-    WHERE appointment_type = 'inspection'
-      AND appointment_id = ${appointmentId}
-      AND reminder_type = ${reminderType}
-      AND success = TRUE
-  `) as { channel: string }[];
-  const channels = new Set<ReminderChannel>();
-  for (const row of rows) {
-    if (row.channel === 'email' || row.channel === 'sms') channels.add(row.channel);
-  }
-  return channels;
 }
 
 async function sendAppointmentReminders(type: ReminderType): Promise<void> {
   console.log(`[cron] Running ${type} appointment reminders...`);
 
   try {
-    const settings = parseReminderSettings(await loadAppSettings());
+    const context = await loadReminderContext();
+    const settings = context.settings;
+
     if (!reminderJobEnabled(settings, type)) {
       console.log(`[cron] ${type} reminders are disabled.`);
       return;
@@ -376,23 +304,13 @@ async function sendAppointmentReminders(type: ReminderType): Promise<void> {
       console.log('[cron] Inspection reminders are disabled.');
       return;
     }
-    if (!process.env.SENDGRID_API_KEY && !isSMSConfigured()) {
+    if (!context.emailConfigured && !context.smsConfigured) {
       console.log('[cron] Neither email nor SMS is configured — reminders skipped.');
       return;
     }
 
-    const now = new Date();
     const rows = (await sql`
-      SELECT
-        ins.id,
-        ins.first_name,
-        ins.last_name,
-        ins.phone,
-        ins.email,
-        ins.address,
-        ins.city,
-        ins.service_type,
-        ins.preferred_date
+      SELECT ins.id
       FROM inspection_schedules ins
       WHERE ins.status IN ('approved', 'confirmed')
         AND ins.preferred_date > NOW()
@@ -406,104 +324,34 @@ async function sendAppointmentReminders(type: ReminderType): Promise<void> {
       return;
     }
 
-    const optOutRows = (await sql`
-      SELECT email, phone, opt_out_type FROM reminder_opt_outs
-    `) as OptOutRow[];
-    const emailOptOuts = new Set<string>();
-    const phoneOptOuts = new Set<string>();
-    for (const row of optOutRows) {
-      const typeApplies = row.opt_out_type === 'all';
-      if (row.email && (typeApplies || row.opt_out_type === 'email')) {
-        emailOptOuts.add(row.email.trim().toLowerCase());
-      }
-      if (row.phone && (typeApplies || row.opt_out_type === 'sms')) {
-        phoneOptOuts.add(normalizePhone(row.phone));
-      }
-    }
-
-    const secret = unsubscribeSecret();
     let sentCount = 0;
 
     for (const row of rows) {
-      if (classifyReminderWindow(new Date(row.preferred_date), now) !== type) continue;
+      try {
+        const outcome = await sendInspectionReminder({
+          inspectionId: row.id,
+          reminderType: type,
+          requireWindow: true,
+          context,
+        });
 
-      const email = (row.email ?? '').trim();
-      const phone = (row.phone ?? '').trim();
-      const existing = await alreadySent(row.id, type);
-      const channels = planReminderChannels({
-        email,
-        phone,
-        emailEnabled: settings.reminder_email_enabled && Boolean(process.env.SENDGRID_API_KEY),
-        smsEnabled: settings.reminder_sms_enabled,
-        smsConfigured: isSMSConfigured(),
-        emailOptOut: email ? emailOptOuts.has(email.toLowerCase()) : false,
-        smsOptOut: phone ? phoneOptOuts.has(normalizePhone(phone)) : false,
-        emailAlreadyLogged: existing.has('email'),
-        smsAlreadyLogged: existing.has('sms'),
-      });
+        if (outcome.skipped === 'outside_window') continue;
 
-      if (channels.length === 0) {
-        console.log(
-          `[cron] No reminder channel for inspection id=${row.id} ` +
-          `(customer: ${row.first_name} ${row.last_name}).`,
-        );
-        continue;
-      }
-
-      const customerName = `${row.first_name} ${row.last_name}`.trim();
-      const appointmentDate = new Date(row.preferred_date);
-
-      for (const channel of channels) {
-        if (channel === 'email') {
-          const token = secret ? createUnsubscribeToken(email, secret) : null;
-          const result = await sendAppointmentReminderEmail({
-            to: email,
-            customerName,
-            serviceType: row.service_type,
-            appointmentDate,
-            address: row.address,
-            city: row.city,
-            reminderType: type,
-            unsubscribeUrl: unsubscribeUrlFor(token, BASE_URL),
-          });
-          await logReminder(
-            row.id,
-            type,
-            'email',
-            email,
-            null,
-            result.success,
-            result.success ? null : result.error ?? 'Email send failed',
-          );
-          if (result.success) sentCount++;
-          console.log(
-            `[cron] ${result.success ? 'Sent' : 'Failed'} ${type} email reminder ` +
-            `for inspection id=${row.id}.`,
-          );
+        if (outcome.sent.length === 0) {
+          const why = outcome.suppressed.map((item) => `${item.channel}: ${item.reason}`).join('; ');
+          console.log(`[cron] No reminder channel for inspection id=${row.id} (${why || 'no usable channel'}).`);
           continue;
         }
 
-        const result = await sendAppointmentReminderSMS({
-          phone,
-          serviceType: row.service_type,
-          appointmentDate,
-          address: row.address,
-          reminderType: type,
-        });
-        await logReminder(
-          row.id,
-          type,
-          'sms',
-          null,
-          phone,
-          result.success,
-          result.success ? null : result.error ?? 'SMS send failed',
-        );
-        if (result.success) sentCount++;
-        console.log(
-          `[cron] ${result.success ? 'Sent' : 'Failed'} ${type} SMS reminder ` +
-          `for inspection id=${row.id}.`,
-        );
+        for (const result of outcome.sent) {
+          if (result.success) sentCount++;
+          console.log(
+            `[cron] ${result.success ? 'Sent' : 'Failed'} ${type} ${result.channel} reminder ` +
+            `for inspection id=${row.id}${result.success ? '' : `: ${result.error ?? 'unknown error'}`}.`,
+          );
+        }
+      } catch (err) {
+        console.error(`[cron] Reminder for inspection id=${row.id} failed:`, err);
       }
     }
 
