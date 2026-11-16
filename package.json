@@ -15,7 +15,8 @@
     "test:reminder-admin": "node --import tsx --test scripts/reminder-admin.test.ts",
     "test:portal": "node --import tsx --test scripts/portal-accounts.test.ts",
     "test:portal-pages": "node --import tsx --test scripts/portal-requests.test.ts",
-    "test:invoices": "node --import tsx --test scripts/invoice-lifecycle.test.ts scripts/invoice-pdf.test.ts"
+    "test:invoices": "node --import tsx --test scripts/invoice-lifecycle.test.ts scripts/invoice-pdf.test.ts",
+    "test:offline": "node --import tsx --test scripts/offline-sync.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",
