@@ -3,14 +3,27 @@
  *
  * Runs alongside the Next.js server via `concurrently`.
  * Three scheduled jobs:
- *   1. Overdue invoice check   — 9:00 AM ET daily
- *   2. Review request dispatcher — hourly
- *   3. Appointment reminder     — 4:00 PM ET daily
+ *   1. Overdue invoice check     — 9:00 AM ET daily
+ *   2. Review request dispatcher — hourly (delay, cooldown and yearly cap honoured)
+ *   3. Appointment reminders     — 24h at 4:00 PM ET, same-day at 7:00 AM ET
+ *
+ * Reminder and review settings are read from the `system_settings` key/value
+ * table, which is how both the legacy app and APS store them. Nothing here
+ * writes schema; the reminder and review tables already exist.
  *
  * Uses the Neon SQL client from ../src/lib/db.ts
  */
 
 import { sql } from '../src/lib/db';
+import { sendReviewRequestEmail } from '../src/lib/email';
+import {
+  evaluateReviewRequest,
+  parseReminderSettings,
+  parseReviewSettings,
+  reminderJobEnabled,
+  type ReminderType,
+} from '../src/lib/reminder-rules';
+import { loadReminderContext, sendInspectionReminder } from '../src/lib/reminder-send';
 
 // ---------------------------------------------------------------------------
 // Time helpers (Eastern Time)
@@ -22,8 +35,21 @@ function getEasternHour(): number {
   return new Date(et).getHours();
 }
 
-function isEtHour(hour: number): boolean {
-  return getEasternHour() === hour;
+function getEasternDateKey(): string {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+}
+
+interface SettingRow {
+  key: string;
+  value: string;
+}
+
+async function loadAppSettings(): Promise<SettingRow[]> {
+  return (await sql`
+    SELECT key, value
+    FROM system_settings
+    WHERE key LIKE 'reminder%' OR key LIKE 'review%'
+  `) as SettingRow[];
 }
 
 // ---------------------------------------------------------------------------
@@ -34,33 +60,43 @@ async function checkOverdueInvoices(): Promise<void> {
   console.log('[cron] Running overdue invoice check...');
 
   try {
-    // Find sent invoices past their due date
+    // Find unpaid invoices past their due date. A customer who opened the
+    // invoice ("viewed") is still unpaid, so it must become overdue too.
     const overdueRows = await sql`
-      SELECT id, invoice_number, due_date
+      SELECT id, invoice_number, status, due_date
       FROM invoices
-      WHERE status = 'sent'
+      WHERE status IN ('sent', 'viewed')
         AND due_date < NOW()
-    ` as { id: number; invoice_number: string; due_date: Date }[];
+    ` as { id: number; invoice_number: string; status: string; due_date: Date }[];
 
     if (overdueRows.length === 0) {
       console.log('[cron] No overdue invoices found.');
       return;
     }
 
+    let updated = 0;
+
     for (const row of overdueRows) {
-      // Update status to overdue
-      await sql`
+      // Conditional update: if an admin changed the invoice in the meantime,
+      // this row is skipped instead of overwriting the newer status.
+      const changed = (await sql`
         UPDATE invoices
         SET status = 'overdue', updated_at = NOW()
-        WHERE id = ${row.id}
-      `;
+        WHERE id = ${row.id} AND status = ${row.status}
+        RETURNING id
+      `) as Array<{ id: number }>;
+
+      if (changed.length === 0) {
+        console.log(`[cron] Invoice ${row.invoice_number} changed status during the check; skipped.`);
+        continue;
+      }
 
       // Log the status change
       await sql`
         INSERT INTO invoice_status_logs (invoice_id, from_status, to_status, actor, note, created_at)
         VALUES (
           ${row.id},
-          'sent',
+          ${row.status},
           'overdue',
           'system',
           ${`Auto-marked overdue: due date was ${row.due_date.toISOString()}`},
@@ -68,10 +104,11 @@ async function checkOverdueInvoices(): Promise<void> {
         )
       `;
 
+      updated += 1;
       console.log(`[cron] Invoice ${row.invoice_number} marked overdue.`);
     }
 
-    console.log(`[cron] Overdue invoice check complete. Updated ${overdueRows.length} invoice(s).`);
+    console.log(`[cron] Overdue invoice check complete. Updated ${updated} invoice(s).`);
   } catch (err) {
     console.error('[cron] checkOverdueInvoices failed:', err);
   }
@@ -81,168 +118,257 @@ async function checkOverdueInvoices(): Promise<void> {
 // Job 2: Review Request Dispatcher — hourly
 // ---------------------------------------------------------------------------
 
+interface ReviewCandidate {
+  job_log_id: number;
+  client_id: number;
+  completed_date: Date;
+  customer_name: string | null;
+  site_location: string | null;
+  work_performed: string | null;
+  client_name: string;
+  client_email: string;
+  last_sent_at: Date | null;
+  sent_this_year: string | number;
+}
+
 async function dispatchReviewRequests(): Promise<void> {
   console.log('[cron] Running review request dispatcher...');
 
+  if (!process.env.SENDGRID_API_KEY) {
+    console.log('[cron] SENDGRID_API_KEY is not set — review requests skipped.');
+    return;
+  }
+
   try {
-    // Find completed job_logs that:
-    //   - Have no review request log entry
-    //   - Belong to a client who hasn't opted out
-    const rows = await sql`
+    const settings = parseReviewSettings(await loadAppSettings());
+    if (!settings.enabled) {
+      console.log('[cron] Review requests are disabled in settings.');
+      return;
+    }
+
+    const now = new Date();
+    const rows = (await sql`
       SELECT
-        jl.id         AS job_log_id,
+        jl.id            AS job_log_id,
         jl.client_id,
         jl.completed_date,
-        c.name        AS client_name,
-        c.email       AS client_email,
-        c.phone       AS client_phone,
-        rs.google_review_link,
-        rs.facebook_review_link
+        jl.customer_name,
+        jl.site_location,
+        jl.work_performed,
+        c.name           AS client_name,
+        c.email          AS client_email,
+        (
+          SELECT MAX(r.sent_at) FROM review_request_logs r
+          WHERE r.client_id = jl.client_id AND r.status = 'sent'
+        )                AS last_sent_at,
+        (
+          SELECT COUNT(*) FROM review_request_logs r
+          WHERE r.client_id = jl.client_id
+            AND r.status = 'sent'
+            AND r.sent_at >= date_trunc('year', NOW())
+        )                AS sent_this_year
       FROM job_logs jl
       JOIN clients c ON c.id = jl.client_id
-      LEFT JOIN review_request_logs rrl ON rrl.job_log_id = jl.id
-      LEFT JOIN review_settings rs ON rs.id = 1
       WHERE jl.status = 'completed'
         AND jl.completed_date IS NOT NULL
-        AND rrl.id IS NULL                          -- no review request sent yet
-        AND c.review_opt_out = FALSE                -- client hasn't opted out
+        AND c.email IS NOT NULL
+        AND c.email <> ''
+        AND c.review_opt_out = FALSE
+        AND NOT EXISTS (
+          SELECT 1 FROM review_request_logs x WHERE x.job_log_id = jl.id
+        )
+      ORDER BY jl.completed_date ASC
       LIMIT 50
-    ` as {
-      job_log_id: number;
-      client_id: number;
-      completed_date: Date;
-      client_name: string;
-      client_email: string | null;
-      client_phone: string | null;
-      google_review_link: string;
-      facebook_review_link: string | null;
-    }[];
+    `) as ReviewCandidate[];
 
     if (rows.length === 0) {
       console.log('[cron] No pending review requests.');
       return;
     }
 
-    for (const row of rows) {
-      const reviewLink = row.google_review_link || 'https://g.page/r/CXh2r5bK1ZCXEBM/review';
+    let sent = 0;
+    let skipped = 0;
 
-      // Log the review request
-      await sql`
+    for (const row of rows) {
+      const evaluation = evaluateReviewRequest({
+        settings,
+        completedAt: row.completed_date ? new Date(row.completed_date) : null,
+        now,
+        lastSentAt: row.last_sent_at ? new Date(row.last_sent_at) : null,
+        sentThisYear: Number(row.sent_this_year ?? 0),
+      });
+
+      if (evaluation.decision === 'wait') {
+        console.log(
+          `[cron] Review for job_log_id=${row.job_log_id} waits until ` +
+          `${evaluation.scheduledAt?.toISOString() ?? 'later'}.`,
+        );
+        continue;
+      }
+
+      if (evaluation.decision === 'skip') {
+        // Record the decision so the same job is not reconsidered every hour.
+        await sql`
+          INSERT INTO review_request_logs (
+            client_id, job_log_id, invoice_id, recipient_email,
+            trigger_type, status, scheduled_send_at, attempt_count, created_at
+          ) VALUES (
+            ${row.client_id},
+            ${row.job_log_id},
+            NULL,
+            ${row.client_email},
+            'job_completion',
+            'skipped',
+            NOW(),
+            0,
+            NOW()
+          )
+        `;
+        skipped++;
+        console.log(`[cron] Review for job_log_id=${row.job_log_id} skipped: ${evaluation.reason}.`);
+        continue;
+      }
+
+      const inserted = (await sql`
         INSERT INTO review_request_logs (
-          job_log_id, client_id, channel, trigger_type,
-          review_link, created_at
+          client_id, job_log_id, invoice_id, recipient_email,
+          trigger_type, status, scheduled_send_at, attempt_count, created_at
         ) VALUES (
-          ${row.job_log_id},
           ${row.client_id},
-          'email',
+          ${row.job_log_id},
+          NULL,
+          ${row.client_email},
           'job_completion',
-          ${reviewLink},
+          'pending',
+          NOW(),
+          0,
           NOW()
         )
-      `;
+        RETURNING id
+      `) as { id: number }[];
+      const logId = inserted[0]?.id;
 
-      console.log(
-        `[cron] Review request dispatched for job_log_id=${row.job_log_id} ` +
-        `(client: ${row.client_name}, email: ${row.client_email ?? 'n/a'})`
-      );
+      const result = await sendReviewRequestEmail({
+        to: row.client_email,
+        customerName: row.customer_name || row.client_name || 'Customer',
+        jobDate: new Date(row.completed_date),
+        siteLocation: row.site_location,
+        serviceDescription: row.work_performed,
+        googleReviewLink: settings.googleReviewLink,
+        facebookReviewLink: settings.facebookReviewLink,
+        customMessage: settings.customMessage,
+      });
+
+      if (result.success) {
+        sent++;
+        if (logId) {
+          await sql`
+            UPDATE review_request_logs
+            SET status = 'sent', sent_at = NOW(), attempt_count = attempt_count + 1
+            WHERE id = ${logId}
+          `;
+        }
+        console.log(`[cron] Review request sent for job_log_id=${row.job_log_id}.`);
+      } else {
+        if (logId) {
+          await sql`
+            UPDATE review_request_logs
+            SET status = 'failed', attempt_count = attempt_count + 1, error_message = ${result.error ?? 'Email send failed'}
+            WHERE id = ${logId}
+          `;
+        }
+        console.error(
+          `[cron] Review request failed for job_log_id=${row.job_log_id}: ${result.error ?? 'unknown error'}`,
+        );
+      }
     }
 
-    console.log(`[cron] Review dispatcher complete. Sent ${rows.length} request(s).`);
+    console.log(
+      `[cron] Review dispatcher complete. Sent ${sent}, skipped ${skipped}, ` +
+      `waiting ${rows.length - sent - skipped}.`,
+    );
   } catch (err) {
     console.error('[cron] dispatchReviewRequests failed:', err);
   }
 }
 
 // ---------------------------------------------------------------------------
-// Job 3: Appointment Reminder — 4:00 PM ET daily
+// Job 3: Appointment Reminders
 // ---------------------------------------------------------------------------
 
-async function sendAppointmentReminders(): Promise<void> {
-  console.log('[cron] Running appointment reminders...');
+interface ReminderCandidate {
+  id: number;
+}
+
+async function sendAppointmentReminders(type: ReminderType): Promise<void> {
+  console.log(`[cron] Running ${type} appointment reminders...`);
 
   try {
-    // Find approved/confirmed inspection schedules:
-    //   - scheduled within the next ~26 hours (to catch tomorrow's appointments)
-    //   - no 24-hour reminder sent yet (checked via reminder_logs)
-    //   - client has not opted out of reminders
-    const rows = await sql`
-      SELECT
-        ins.id,
-        ins.first_name,
-        ins.last_name,
-        ins.phone,
-        ins.email,
-        ins.preferred_date,
-        ins.preferred_time,
-        ins.service_type,
-        c.review_opt_out,
-        COALESCE(s.reminder_24h_enabled, TRUE) AS reminder_24h_enabled
+    const context = await loadReminderContext();
+    const settings = context.settings;
+
+    if (!reminderJobEnabled(settings, type)) {
+      console.log(`[cron] ${type} reminders are disabled.`);
+      return;
+    }
+    if (!settings.reminder_inspection_enabled) {
+      console.log('[cron] Inspection reminders are disabled.');
+      return;
+    }
+    if (!context.emailConfigured && !context.smsConfigured) {
+      console.log('[cron] Neither email nor SMS is configured — reminders skipped.');
+      return;
+    }
+
+    const rows = (await sql`
+      SELECT ins.id
       FROM inspection_schedules ins
-      JOIN clients c ON c.id = ins.client_id
-      LEFT JOIN system_settings s ON s.id = 1
-      LEFT JOIN reminder_logs rl ON rl.appointment_id = ins.id
-        AND rl.appointment_type = 'inspection'
-        AND rl.reminder_type = '24h'
       WHERE ins.status IN ('approved', 'confirmed')
         AND ins.preferred_date > NOW()
         AND ins.preferred_date <= NOW() + INTERVAL '26 hours'
-        AND rl.id IS NULL
-        AND c.review_opt_out = FALSE
+      ORDER BY ins.preferred_date ASC
       LIMIT 50
-    ` as {
-      id: number;
-      first_name: string;
-      last_name: string;
-      phone: string;
-      email: string;
-      preferred_date: Date;
-      preferred_time: string;
-      service_type: string;
-      reminder_24h_enabled: boolean;
-    }[];
+    `) as ReminderCandidate[];
 
     if (rows.length === 0) {
       console.log('[cron] No pending appointment reminders.');
       return;
     }
 
+    let sentCount = 0;
+
     for (const row of rows) {
-      if (!row.reminder_24h_enabled) continue;
+      try {
+        const outcome = await sendInspectionReminder({
+          inspectionId: row.id,
+          reminderType: type,
+          requireWindow: true,
+          context,
+        });
 
-      const appointmentDate = new Date(row.preferred_date).toLocaleString('en-US', {
-        timeZone: 'America/New_York',
-        weekday: 'long',
-        month: 'long',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-        timeZoneName: 'short',
-      });
+        if (outcome.skipped === 'outside_window') continue;
 
-      // Log that reminder was "sent" (email/push would be injected here)
-      await sql`
-        INSERT INTO reminder_logs (
-          appointment_type, appointment_id, reminder_type,
-          channel, status, created_at
-        ) VALUES (
-          'inspection',
-          ${row.id},
-          '24h',
-          'email',
-          'sent',
-          NOW()
-        )
-      `;
+        if (outcome.sent.length === 0) {
+          const why = outcome.suppressed.map((item) => `${item.channel}: ${item.reason}`).join('; ');
+          console.log(`[cron] No reminder channel for inspection id=${row.id} (${why || 'no usable channel'}).`);
+          continue;
+        }
 
-      console.log(
-        `[cron] Reminder queued for inspection id=${row.id} ` +
-        `(${row.first_name} ${row.last_name}, ${row.service_type}, ${appointmentDate})`
-      );
+        for (const result of outcome.sent) {
+          if (result.success) sentCount++;
+          console.log(
+            `[cron] ${result.success ? 'Sent' : 'Failed'} ${type} ${result.channel} reminder ` +
+            `for inspection id=${row.id}${result.success ? '' : `: ${result.error ?? 'unknown error'}`}.`,
+          );
+        }
+      } catch (err) {
+        console.error(`[cron] Reminder for inspection id=${row.id} failed:`, err);
+      }
     }
 
-    console.log(`[cron] Appointment reminders complete. Queued ${rows.length} reminder(s).`);
+    console.log(`[cron] ${type} reminders complete. Sent ${sentCount} message(s).`);
   } catch (err) {
-    console.error('[cron] sendAppointmentReminders failed:', err);
+    console.error(`[cron] sendAppointmentReminders(${type}) failed:`, err);
   }
 }
 
@@ -251,16 +377,17 @@ async function sendAppointmentReminders(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 const OVERDUE_HOUR_ET = 9;
-const REMINDER_HOUR_ET = 16;
+const SAME_DAY_REMINDER_HOUR_ET = 7;
 const TICK_MS = 60 * 60 * 1000; // 1 hour
 
-// Track last run dates so 9 AM / 4 PM jobs fire once per day
+// Track last run dates so daily jobs fire once per day
 let lastOverdueRunDate = '';
-let lastReminderRunDate = '';
+let lastReminder24hRunDate = '';
+let lastReminderSameDayRunDate = '';
 
 async function tick(): Promise<void> {
   const etHour = getEasternHour();
-  const todayEt = new Date().toLocaleString('en-US', { timeZone: 'America/New_York', timeZoneName: 'short' }).split(' ')[0];
+  const todayEt = getEasternDateKey();
 
   console.log(`[cron] Tick at ~${etHour}:00 ET (${todayEt})`);
 
@@ -276,12 +403,27 @@ async function tick(): Promise<void> {
   // ── Hourly: review request dispatcher ──────────────────────────────────
   await dispatchReviewRequests();
 
-  // ── 4 PM ET: appointment reminders ─────────────────────────────────────
-  if (etHour === REMINDER_HOUR_ET) {
-    const runKey = `reminder-${todayEt}`;
-    if (lastReminderRunDate !== runKey) {
-      lastReminderRunDate = runKey;
-      await sendAppointmentReminders();
+  // ── 7 AM ET: same-day appointment reminders ────────────────────────────
+  if (etHour === SAME_DAY_REMINDER_HOUR_ET) {
+    const runKey = `reminder-same-day-${todayEt}`;
+    if (lastReminderSameDayRunDate !== runKey) {
+      lastReminderSameDayRunDate = runKey;
+      await sendAppointmentReminders('same_day');
+    }
+  }
+
+  // ── 4 PM ET (configurable): 24h appointment reminders ──────────────────
+  let reminderHour = 16;
+  try {
+    reminderHour = parseReminderSettings(await loadAppSettings()).reminder_time_hour;
+  } catch (err) {
+    console.error('[cron] Could not read reminder hour, using 16:00 ET:', err);
+  }
+  if (etHour === reminderHour) {
+    const runKey = `reminder-24h-${todayEt}`;
+    if (lastReminder24hRunDate !== runKey) {
+      lastReminder24hRunDate = runKey;
+      await sendAppointmentReminders('24h');
     }
   }
 }

@@ -3,6 +3,9 @@ import { getFieldSession } from '@/lib/field-session';
 import { sql } from '@/lib/db';
 import { sendJobLogNotification } from '@/lib/email';
 import { sendJobLogSMS } from '@/lib/sms';
+import { isJobLogValidationError, parseAmount, parseJobDate } from '@/lib/job-log-validation';
+import { listPhotosForLogs } from '@/lib/job-photo-queries';
+import { serializePhotos } from '@/lib/photo-rules';
 
 export async function POST(request: NextRequest) {
   try {
@@ -21,6 +24,11 @@ export async function POST(request: NextRequest) {
     if (!customerName || !siteLocation || !servicedArea || !workPerformed || !jobDate) {
       return NextResponse.json({ success: false, message: 'Missing required fields' }, { status: 400 });
     }
+
+    // Validate before any write: an invalid date used to throw at toISOString()
+    // and a missing amount used to fall back to the 200.00 column default.
+    const parsedJobDate = parseJobDate(jobDate);
+    const normalizedAmount = parseAmount(amount, { required: true });
 
     // Resolve or auto-create the client
     let resolvedClientId: number | null = body.clientId ?? null;
@@ -60,10 +68,10 @@ export async function POST(request: NextRequest) {
         ${siteAddress ?? null},
         ${servicedArea},
         ${workPerformed},
-        ${new Date(jobDate).toISOString()},
+        ${parsedJobDate.toISOString()},
         'completed',
         ${serviceRateId ?? null},
-        ${amount ?? '200.00'},
+        ${normalizedAmount},
         ${materials ? JSON.stringify(materials) : null},
         NOW()
       )
@@ -78,8 +86,8 @@ export async function POST(request: NextRequest) {
       siteAddress: siteAddress ?? null,
       servicedArea,
       workPerformed,
-      jobDate,
-      amount: amount ?? null,
+      jobDate: parsedJobDate.toISOString(),
+      amount: normalizedAmount,
     }).catch((e) => console.error('[field/job-logs] Email notification failed:', e));
 
     sendJobLogSMS({
@@ -91,6 +99,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, log });
   } catch (err) {
+    if (isJobLogValidationError(err)) {
+      return NextResponse.json({ success: false, message: err.message }, { status: 400 });
+    }
     console.error('[field/job-logs] POST error:', err);
     return NextResponse.json({ success: false, message: 'Internal server error' }, { status: 500 });
   }
@@ -103,7 +114,7 @@ export async function GET() {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }
 
-    const logs = await sql`
+    const logs = (await sql`
       SELECT
         jl.*,
         c.phone   AS client_phone,
@@ -114,9 +125,17 @@ export async function GET() {
       WHERE jl.employee_id = ${session.employeeId}
       ORDER BY jl.job_date DESC
       LIMIT 50
-    `;
+    `) as Array<Record<string, unknown> & { id: number }>;
 
-    return NextResponse.json({ success: true, logs });
+    // Photos come back with the list so the history screen shows them without
+    // one request per job log. The map is keyed by job log id.
+    const photosByLog = await listPhotosForLogs(logs.map((log) => log.id));
+    const logsWithPhotos = logs.map((log) => ({
+      ...log,
+      photos: serializePhotos(photosByLog.get(log.id) ?? []),
+    }));
+
+    return NextResponse.json({ success: true, logs: logsWithPhotos });
   } catch (err) {
     console.error('[field/job-logs] GET error:', err);
     return NextResponse.json({ success: false, message: 'Internal server error' }, { status: 500 });

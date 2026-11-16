@@ -1,4 +1,5 @@
 import { sendGridMail } from './sendgrid';
+import { formatAppointmentWhen } from './reminder-rules';
 
 if (!process.env.SENDGRID_API_KEY) {
   console.warn('[email] SENDGRID_API_KEY is not set — emails will be skipped');
@@ -214,4 +215,153 @@ ${data.workPerformed}`;
   await Promise.all(
     NOTIFY_EMAILS.map((to) => sendOne({ to, subject, html, text }))
   );
+}
+
+// ---------------------------------------------------------------------------
+// Reminder and review emails (ported from the legacy APS services)
+// ---------------------------------------------------------------------------
+
+export interface AppointmentReminderEmail {
+  to: string;
+  customerName: string;
+  serviceType: string;
+  appointmentDate: Date;
+  address?: string | null;
+  city?: string | null;
+  reminderType: '24h' | 'same_day';
+  unsubscribeUrl?: string | null;
+}
+
+/** Appointment reminder for an inspection or scheduled service. */
+export async function sendAppointmentReminderEmail(
+  data: AppointmentReminderEmail,
+): Promise<{ success: boolean; error?: string }> {
+  if (!process.env.SENDGRID_API_KEY) {
+    return { success: false, error: 'Email service not configured' };
+  }
+
+  const when = formatAppointmentWhen(data.appointmentDate);
+  const greeting =
+    data.reminderType === '24h'
+      ? 'This is a reminder that your appointment is tomorrow'
+      : 'This is a reminder that your appointment is today';
+  const place = [data.address, data.city].filter(Boolean).join(', ');
+  const subject =
+    data.reminderType === '24h'
+      ? `Appointment Reminder — ${data.serviceType} Tomorrow`
+      : `Today's Appointment — ${data.serviceType}`;
+
+  const rows = [
+    ['Service', data.serviceType],
+    ['Date', when.date],
+    ['Time', when.time],
+    ...(place ? [['Address', place]] : []),
+  ]
+    .map(
+      ([label, value], index) =>
+        `<tr${index % 2 ? ' style="background:#f9fafb;"' : ''}>` +
+        `<td style="padding:8px 12px;color:#6b7280;">${label}</td>` +
+        `<td style="padding:8px 12px;font-weight:600;">${value}</td></tr>`,
+    )
+    .join('');
+
+  const html = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#1f2937;">
+      <h2 style="color:#1f2937;margin-bottom:8px;">Appointment Reminder</h2>
+      <p style="font-size:14px;line-height:1.6;">Dear ${data.customerName},</p>
+      <p style="font-size:14px;line-height:1.6;">${greeting}. Your appointment details:</p>
+      <table style="border-collapse:collapse;width:100%;font-size:14px;margin:16px 0;">${rows}</table>
+      <p style="font-size:14px;line-height:1.6;"><strong>Need to reschedule?</strong> Call us at <strong>(484) 643-2225</strong>.</p>
+      <hr style="margin:24px 0;border:none;border-top:1px solid #e5e7eb;">
+      <p style="font-size:12px;color:#9ca3af;line-height:1.6;">
+        Absolute Pest Services · absolutepestservices.com
+        ${data.unsubscribeUrl ? `<br><a href="${data.unsubscribeUrl}" style="color:#6b7280;">Unsubscribe from appointment reminders</a>` : ''}
+      </p>
+    </div>
+  `;
+
+  const text = `Appointment Reminder
+Dear ${data.customerName},
+
+${greeting}. Your appointment details:
+Service: ${data.serviceType}
+Date: ${when.date}
+Time: ${when.time}
+${place ? `Address: ${place}\n` : ''}
+Need to reschedule? Call us at (484) 643-2225.
+${data.unsubscribeUrl ? `\nTo unsubscribe from appointment reminders: ${data.unsubscribeUrl}\n` : ''}`;
+
+  const sent = await sendOne({ to: data.to, subject, html, text });
+  return sent ? { success: true } : { success: false, error: 'Email send failed' };
+}
+
+export interface ReviewRequestEmail {
+  to: string;
+  customerName: string;
+  jobDate: Date;
+  siteLocation?: string | null;
+  serviceDescription?: string | null;
+  googleReviewLink: string;
+  facebookReviewLink?: string | null;
+  customMessage?: string | null;
+}
+
+/** "How did we do?" review request for a completed job. */
+export async function sendReviewRequestEmail(
+  data: ReviewRequestEmail,
+): Promise<{ success: boolean; error?: string }> {
+  if (!process.env.SENDGRID_API_KEY) {
+    return { success: false, error: 'Email service not configured' };
+  }
+
+  const jobDate = new Date(data.jobDate).toLocaleDateString('en-US', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'America/New_York',
+  });
+  const subject = 'How did we do? Leave us a quick Google review';
+
+  const details = [
+    ['Service Date', jobDate],
+    ...(data.siteLocation ? [['Location', data.siteLocation]] : []),
+    ...(data.serviceDescription ? [['Service', data.serviceDescription]] : []),
+  ]
+    .map(
+      ([label, value]) =>
+        `<tr><td style="padding:8px 12px;color:#6b7280;">${label}</td>` +
+        `<td style="padding:8px 12px;font-weight:600;text-align:right;">${value}</td></tr>`,
+    )
+    .join('');
+
+  const html = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#1f2937;">
+      <h2 style="color:#1f2937;margin-bottom:8px;">How did we do?</h2>
+      <p style="font-size:14px;line-height:1.6;">Dear ${data.customerName},</p>
+      <p style="font-size:14px;line-height:1.6;">
+        Thank you for choosing Absolute Pest Services. We'd love to hear about your recent service.
+      </p>
+      <table style="border-collapse:collapse;width:100%;font-size:14px;margin:16px 0;background:#f9fafb;">${details}</table>
+      ${data.customMessage ? `<p style="font-size:14px;line-height:1.6;font-style:italic;">"${data.customMessage}"</p>` : ''}
+      <div style="text-align:center;margin:28px 0;">
+        <a href="${data.googleReviewLink}" style="display:inline-block;padding:12px 28px;background:#eab308;color:#111827;text-decoration:none;border-radius:8px;font-weight:600;font-size:14px;">Leave a Google Review</a>
+      </div>
+      ${data.facebookReviewLink ? `<p style="text-align:center;font-size:13px;"><a href="${data.facebookReviewLink}" style="color:#16a34a;">Review us on Facebook</a></p>` : ''}
+      <hr style="margin:24px 0;border:none;border-top:1px solid #e5e7eb;">
+      <p style="font-size:12px;color:#9ca3af;line-height:1.6;">Absolute Pest Services · absolutepestservices.com</p>
+    </div>
+  `;
+
+  const text = `How did we do?
+Dear ${data.customerName},
+
+Thank you for choosing Absolute Pest Services. We'd love to hear about your recent service.
+Service Date: ${jobDate}
+${data.siteLocation ? `Location: ${data.siteLocation}\n` : ''}${data.serviceDescription ? `Service: ${data.serviceDescription}\n` : ''}
+${data.customMessage ? `"${data.customMessage}"\n\n` : ''}Leave a Google review: ${data.googleReviewLink}
+${data.facebookReviewLink ? `Review us on Facebook: ${data.facebookReviewLink}\n` : ''}`;
+
+  const sent = await sendOne({ to: data.to, subject, html, text });
+  return sent ? { success: true } : { success: false, error: 'Email send failed' };
 }

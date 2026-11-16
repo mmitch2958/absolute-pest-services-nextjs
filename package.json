@@ -8,7 +8,18 @@
     "start": "concurrently \"next start -p 5000\" \"node server/cron.ts\"",
     "lint": "eslint",
     "test:sitemap": "node --import tsx --test scripts/sitemap.test.ts",
-    "test:dependencies": "node --import tsx --test scripts/dependency-security.test.ts scripts/sendgrid.test.ts"
+    "test:dependencies": "node --import tsx --test scripts/dependency-security.test.ts scripts/sendgrid.test.ts",
+    "test:session": "node --import tsx --test scripts/session-secret.test.ts",
+    "test:job-logs": "node --import tsx --test scripts/job-log-validation.test.ts",
+    "test:job-log-filters": "node --import tsx --test scripts/job-log-filters.test.ts",
+    "test:reminders": "node --test scripts/reminder-rules.test.ts scripts/unsubscribe-token.test.ts",
+    "test:reminder-admin": "node --import tsx --test scripts/reminder-admin.test.ts",
+    "test:portal": "node --import tsx --test scripts/portal-accounts.test.ts",
+    "test:portal-pages": "node --import tsx --test scripts/portal-requests.test.ts",
+    "test:invoices": "node --import tsx --test scripts/invoice-lifecycle.test.ts scripts/invoice-pdf.test.ts",
+    "test:offline": "node --import tsx --test scripts/offline-sync.test.ts",
+    "test:photos": "node --import tsx --test scripts/photo-rules.test.ts scripts/offline-photos.test.ts scripts/offline-photo-sync.test.ts scripts/offline-history.test.ts",
+    "test:reports": "node --import tsx --test scripts/reports.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",

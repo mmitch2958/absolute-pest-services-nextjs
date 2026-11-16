@@ -1,5 +1,6 @@
 import { getIronSession } from 'iron-session';
 import { cookies } from 'next/headers';
+import { getSessionSecret } from '@/lib/session-secret';
 
 export interface AdminSessionData {
   userId?: number;
@@ -11,7 +12,7 @@ export interface AdminSessionData {
 
 export async function getAdminSession() {
   const session = await getIronSession<AdminSessionData>(await cookies(), {
-    password: process.env.SESSION_SECRET!,
+    password: getSessionSecret(),
     cookieName: 'aps_admin_session',
     cookieOptions: {
       httpOnly: true,

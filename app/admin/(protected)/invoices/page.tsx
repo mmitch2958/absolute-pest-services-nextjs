@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Search, Plus, X, Loader2, Send, CheckCircle, Ban, FileText, AlertTriangle } from 'lucide-react';
+import { Search, Plus, X, Loader2, Send, CheckCircle, Ban, FileText, AlertTriangle, Download } from 'lucide-react';
 
 interface Invoice {
   id: number;
@@ -74,7 +74,13 @@ function DetailModal({ invoice, onClose, onAction, loading }: {
               {invoice.status}
             </span>
           </div>
-          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg"><X className="w-5 h-5" /></button>
+          <div className="flex items-center gap-2">
+            <a href={`/api/admin/invoices/${invoice.id}/pdf`} target="_blank" rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
+              <Download className="w-4 h-4" /> PDF
+            </a>
+            <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg"><X className="w-5 h-5" /></button>
+          </div>
         </div>
 
         <div className="p-6 space-y-6">
@@ -142,6 +148,10 @@ function DetailModal({ invoice, onClose, onAction, loading }: {
               <button onClick={handleSend} disabled={loading}
                 className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50">
                 <Send className="w-4 h-4" />{loading ? 'Sending...' : 'Send Invoice'}
+              </button>
+              <button onClick={() => setShowVoidReason(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-red-600 border border-red-300 rounded-lg hover:bg-red-50">
+                <Ban className="w-4 h-4" />Void
               </button>
             </div>
           )}
@@ -269,18 +279,29 @@ export default function InvoicesPage() {
           return;
         }
       } else if (action === 'paid') {
-        await fetch(`/api/admin/invoices/${selectedInvoice.id}`, {
+        const res = await fetch(`/api/admin/invoices/${selectedInvoice.id}`, {
           method: 'PATCH', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            status: 'paid', paid_at: new Date().toISOString(),
-            payment_amount: data?.paymentAmount, payment_method: data?.paymentMethod,
+            status: 'paid',
+            payment_amount: data?.paymentAmount || null,
+            payment_method: data?.paymentMethod || null,
           }),
         });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          alert(body.error || 'Failed to mark invoice paid');
+          return;
+        }
       } else if (action === 'void') {
-        await fetch(`/api/admin/invoices/${selectedInvoice.id}`, {
+        const res = await fetch(`/api/admin/invoices/${selectedInvoice.id}`, {
           method: 'PATCH', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: 'void', void_reason: data?.voidReason }),
         });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          alert(body.error || 'Failed to void invoice');
+          return;
+        }
       }
       setSelectedInvoice(null);
       await fetchInvoices();
