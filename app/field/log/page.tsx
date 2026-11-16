@@ -5,7 +5,15 @@ import { useRouter } from 'next/navigation';
 import {
   ClipboardList, History, LogOut, Loader2, CheckCircle2, Calendar,
   Search, Plus, Package, Boxes, Trash2, Home, Building2,
+  AlertTriangle, CloudOff, RefreshCw,
 } from 'lucide-react';
+import {
+  isOfflineMode,
+  pendingJobLogCount,
+  queueJobLogDraft,
+  syncPendingJobLogs,
+} from '@/lib/offline-client';
+import type { JobLogDraft } from '@/lib/offline-queue';
 
 interface Employee { id: number; name: string; canManageEmployees: boolean; }
 interface ServiceRate { id: number; name: string; description: string | null; defaultRate: string; }
@@ -401,13 +409,74 @@ export default function FieldLogPage() {
 
   const [materialEntries, setMaterialEntries] = useState<MaterialEntry[]>([createBlankEntry()]);
 
+  const [offline, setOffline] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState('');
+  const [savedOffline, setSavedOffline] = useState(false);
+
   useEffect(() => {
     const stored = localStorage.getItem('fieldEmployee');
     if (!stored) { router.push('/field'); return; }
     setEmployee(JSON.parse(stored));
-    fetch('/api/field/suggestions').then(r => r.json()).then(d => { if (d.success) setSuggestions(d); });
-    fetch('/api/field/service-rates').then(r => r.json()).then(d => { if (d.success) setServiceRates(d.rates); });
+    fetch('/api/field/suggestions').then(r => r.json()).then(d => { if (d.success) setSuggestions(d); }).catch(() => {});
+    fetch('/api/field/service-rates').then(r => r.json()).then(d => { if (d.success) setServiceRates(d.rates); }).catch(() => {});
+    void refreshPendingCount();
+    setOffline(isOfflineMode());
+
+    function handleConnectionChange() {
+      const nowOffline = isOfflineMode();
+      setOffline(nowOffline);
+      if (!nowOffline) void runSync();
+    }
+    window.addEventListener('online', handleConnectionChange);
+    window.addEventListener('offline', handleConnectionChange);
+    return () => {
+      window.removeEventListener('online', handleConnectionChange);
+      window.removeEventListener('offline', handleConnectionChange);
+    };
   }, []);
+
+  async function refreshPendingCount() {
+    try {
+      setPendingCount(await pendingJobLogCount(employee?.id ?? null));
+    } catch {
+      setPendingCount(0);
+    }
+  }
+
+  async function runSync() {
+    if (syncing) return;
+    if (isOfflineMode()) {
+      setSyncNotice('No connection yet. Saved job logs will send when you are back online.');
+      return;
+    }
+    setSyncing(true);
+    setSyncNotice('');
+    try {
+      const summary = await syncPendingJobLogs(employee?.id ?? null);
+      await refreshPendingCount();
+      const sent = summary.created + summary.duplicate;
+      if (summary.failed > 0) {
+        setSyncNotice(summary.errors[0] || 'Some job logs could not be sent yet. They stay on this device.');
+      } else if (sent > 0) {
+        setSyncNotice(`${sent} job log${sent === 1 ? '' : 's'} sent to the office.`);
+      }
+    } catch {
+      setSyncNotice('Could not reach the office. The job logs stay on this device.');
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  function resetForm() {
+    setCustomerName(''); setCustomerAddingNew(false); setNewCustomerAddress('');
+    setPropertyType('residential'); setSiteLocation(''); setLocationAddingNew(false);
+    setSiteAddress(''); setServicedArea(''); setAreaAddingNew(false);
+    setWorkPerformed(''); setSelectedRateId(null); setAmount('200.00');
+    setRateSearch(''); setMaterialEntries([createBlankEntry()]);
+    setJobDate(new Date().toISOString().split('T')[0]);
+  }
 
   const locationsForCustomer = customerName
     ? (suggestions.customerLocations[customerName.toLowerCase()] || [])
@@ -466,6 +535,14 @@ export default function FieldLogPage() {
     return active.length > 0 ? active : null;
   }
 
+  async function saveOnDevice(draft: JobLogDraft) {
+    await queueJobLogDraft(draft, employee?.id ?? null);
+    setSavedOffline(true);
+    setSubmitted(true);
+    await refreshPendingCount();
+    setTimeout(() => { setSubmitted(false); resetForm(); }, 4000);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!customerName.trim()) { setError('Customer name is required'); return; }
@@ -474,39 +551,47 @@ export default function FieldLogPage() {
     if (!servicedArea.trim()) { setError('Serviced area is required'); return; }
     if (!workPerformed.trim()) { setError('Work performed is required'); return; }
 
-    setSubmitting(true); setError('');
+    const draft: JobLogDraft = {
+      customerName: customerName.trim(),
+      clientId: matchedClient?.id ?? null,
+      siteLocation: siteLocation.trim(),
+      siteAddress: siteAddress.trim() || null,
+      servicedArea: servicedArea.trim(),
+      workPerformed: workPerformed.trim(),
+      jobDate,
+      serviceRateId: selectedRateId,
+      amount,
+      materials: buildMaterials(),
+      propertyType,
+      isNewCustomer: customerAddingNew,
+      newCustomerAddress: customerAddingNew ? newCustomerAddress.trim() : null,
+    };
+
+    setSubmitting(true); setError(''); setSyncNotice(''); setSavedOffline(false);
     try {
-      const res = await fetch('/api/field/job-logs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerName: customerName.trim(),
-          clientId: matchedClient?.id ?? null,
-          siteLocation: siteLocation.trim(),
-          siteAddress: siteAddress.trim() || null,
-          servicedArea: servicedArea.trim(),
-          workPerformed: workPerformed.trim(),
-          jobDate,
-          serviceRateId: selectedRateId,
-          amount,
-          materials: buildMaterials(),
-          propertyType,
-          isNewCustomer: customerAddingNew,
-          newCustomerAddress: customerAddingNew ? newCustomerAddress.trim() : undefined,
-        }),
-      });
+      if (isOfflineMode()) {
+        await saveOnDevice(draft);
+        return;
+      }
+
+      let res: Response;
+      try {
+        res = await fetch('/api/field/job-logs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(draft),
+        });
+      } catch {
+        // The request never reached the office. Keep the technician's work
+        // instead of showing a failure they cannot act on.
+        await saveOnDevice(draft);
+        return;
+      }
+
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
       setSubmitted(true);
-      setTimeout(() => {
-        setSubmitted(false);
-        setCustomerName(''); setCustomerAddingNew(false); setNewCustomerAddress('');
-        setPropertyType('residential'); setSiteLocation(''); setLocationAddingNew(false);
-        setSiteAddress(''); setServicedArea(''); setAreaAddingNew(false);
-        setWorkPerformed(''); setSelectedRateId(null); setAmount('200.00');
-        setRateSearch(''); setMaterialEntries([createBlankEntry()]);
-        setJobDate(new Date().toISOString().split('T')[0]);
-      }, 2500);
+      setTimeout(() => { setSubmitted(false); resetForm(); }, 2500);
     } catch (err: any) {
       setError(err.message || 'Failed to submit. Try again.');
     } finally {
@@ -521,9 +606,19 @@ export default function FieldLogPage() {
   if (submitted) {
     return (
       <div className="fixed inset-0 z-50 bg-slate-50 flex flex-col items-center justify-center gap-4 p-6">
-        <CheckCircle2 className="w-20 h-20 text-green-500" />
-        <h2 className="text-2xl font-bold text-slate-900">Job Logged!</h2>
-        <p className="text-slate-500 text-center">Your job has been saved successfully.</p>
+        {savedOffline ? (
+          <CloudOff className="w-20 h-20 text-amber-500" />
+        ) : (
+          <CheckCircle2 className="w-20 h-20 text-green-500" />
+        )}
+        <h2 className="text-2xl font-bold text-slate-900">
+          {savedOffline ? 'Saved on this device' : 'Job Logged!'}
+        </h2>
+        <p className="text-slate-500 text-center">
+          {savedOffline
+            ? 'There is no connection to the office right now. This job log is stored on this device and sends by itself when the connection returns.'
+            : 'Your job has been saved successfully.'}
+        </p>
       </div>
     );
   }
@@ -545,6 +640,36 @@ export default function FieldLogPage() {
       </header>
 
       <div className="flex-1 overflow-y-auto pb-24">
+        {(pendingCount > 0 || offline) && (
+          <div className="max-w-lg mx-auto px-4 pt-3">
+            <div className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${
+              offline ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-amber-50 border-amber-200 text-amber-800'
+            }`}>
+              {offline ? (
+                <CloudOff className="w-4 h-4 mt-0.5 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+              )}
+              <div className="flex-1 space-y-0.5">
+                <p className="font-medium">
+                  {offline
+                    ? 'No connection. New job logs are kept on this device.'
+                    : `${pendingCount} job log${pendingCount === 1 ? '' : 's'} waiting to send to the office.`}
+                </p>
+                {syncNotice && <p>{syncNotice}</p>}
+              </div>
+              <button
+                type="button"
+                onClick={() => void runSync()}
+                disabled={syncing}
+                className="flex items-center gap-1 rounded-lg bg-white/70 border border-current px-2 py-1 font-medium disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                {syncing ? 'Sending' : 'Send now'}
+              </button>
+            </div>
+          </div>
+        )}
         <form onSubmit={handleSubmit} className="max-w-lg mx-auto p-4 space-y-4">
           {error && (
             <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-600">{error}</div>
