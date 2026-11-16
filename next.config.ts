@@ -123,6 +123,15 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // The field service worker (STE-561) must be revalidated on every visit so a
+        // new deployment is picked up. Service-Worker-Allowed keeps the root scope.
+        source: '/sw.js',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache' },
+          { key: 'Service-Worker-Allowed', value: '/' },
+        ],
+      },
+      {
         // RFC 8288 Link headers — agent discovery on the homepage and key pages
         source: '/((?!_next/|api/|admin/|field/).*)',
         headers: [
