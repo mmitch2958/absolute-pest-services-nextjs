@@ -202,8 +202,14 @@ export default async function PublicInvoicePage({ params }: Props) {
         </div>
       </div>
 
-      <div className="max-w-3xl mx-auto mt-4 flex justify-center print:hidden">
+      <div className="max-w-3xl mx-auto mt-4 flex flex-wrap justify-center gap-3 print:hidden">
         <PrintButton />
+        <a
+          href={`/api/invoice/${token}/pdf`}
+          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50"
+        >
+          Download PDF
+        </a>
       </div>
     </div>
   );
