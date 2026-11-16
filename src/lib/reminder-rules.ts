@@ -194,6 +194,8 @@ export interface ReminderChannelInput {
   email: string | null | undefined;
   phone: string | null | undefined;
   emailEnabled: boolean;
+  /** Email delivery capability on this server. Defaults to true. */
+  emailConfigured?: boolean;
   smsEnabled: boolean;
   smsConfigured: boolean;
   emailOptOut: boolean;
@@ -206,23 +208,77 @@ export interface ReminderChannelInput {
  * Decide which channels to use for one appointment. Returns an empty list when
  * the customer has no usable contact details or every channel is suppressed.
  */
-export function planReminderChannels(input: ReminderChannelInput): ReminderChannel[] {
-  const channels: ReminderChannel[] = [];
+export type ReminderChannelBlock =
+  | 'disabled'
+  | 'not_configured'
+  | 'no_contact'
+  | 'opted_out'
+  | 'already_sent';
+
+export interface ReminderChannelDecision {
+  channel: ReminderChannel;
+  allowed: boolean;
+  /** Why a channel was refused, or null when it may be used. */
+  code: ReminderChannelBlock | null;
+  reason: string;
+}
+
+export interface ReminderChannelExplainInput extends ReminderChannelInput {
+  /** Restrict the answer to these channels (manual "send now" selections). */
+  only?: ReminderChannel[];
+}
+
+/**
+ * Explain each channel decision instead of only returning the usable ones, so
+ * the admin screen can say why nothing would be sent. `planReminderChannels` is
+ * this list with the refused channels removed, so both paths share one rule set.
+ */
+export function explainReminderChannels(input: ReminderChannelExplainInput): ReminderChannelDecision[] {
   const email = (input.email ?? '').trim();
   const phone = (input.phone ?? '').trim();
-  if (input.emailEnabled && email && !input.emailOptOut && !input.emailAlreadyLogged) {
-    channels.push('email');
+  const wanted: ReminderChannel[] = input.only && input.only.length ? input.only : ['email', 'sms'];
+  const decisions: ReminderChannelDecision[] = [];
+
+  for (const channel of wanted) {
+    if (channel === 'email') {
+      if (!input.emailEnabled) {
+        decisions.push({ channel, allowed: false, code: 'disabled', reason: 'email reminders are switched off in settings' });
+      } else if (input.emailConfigured === false) {
+        decisions.push({ channel, allowed: false, code: 'not_configured', reason: 'email delivery is not configured on this server' });
+      } else if (!email) {
+        decisions.push({ channel, allowed: false, code: 'no_contact', reason: 'the customer has no email address' });
+      } else if (input.emailOptOut) {
+        decisions.push({ channel, allowed: false, code: 'opted_out', reason: 'the customer opted out of email reminders' });
+      } else if (input.emailAlreadyLogged) {
+        decisions.push({ channel, allowed: false, code: 'already_sent', reason: 'an email reminder was already sent for this appointment' });
+      } else {
+        decisions.push({ channel, allowed: true, code: null, reason: 'ready to send by email' });
+      }
+      continue;
+    }
+
+    if (!input.smsEnabled) {
+      decisions.push({ channel, allowed: false, code: 'disabled', reason: 'text reminders are switched off in settings' });
+    } else if (!input.smsConfigured) {
+      decisions.push({ channel, allowed: false, code: 'not_configured', reason: 'text messaging is not configured on this server' });
+    } else if (!phone) {
+      decisions.push({ channel, allowed: false, code: 'no_contact', reason: 'the customer has no phone number' });
+    } else if (input.smsOptOut) {
+      decisions.push({ channel, allowed: false, code: 'opted_out', reason: 'the customer opted out of text reminders' });
+    } else if (input.smsAlreadyLogged) {
+      decisions.push({ channel, allowed: false, code: 'already_sent', reason: 'a text reminder was already sent for this appointment' });
+    } else {
+      decisions.push({ channel, allowed: true, code: null, reason: 'ready to send by text' });
+    }
   }
-  if (
-    input.smsEnabled &&
-    input.smsConfigured &&
-    phone &&
-    !input.smsOptOut &&
-    !input.smsAlreadyLogged
-  ) {
-    channels.push('sms');
-  }
-  return channels;
+
+  return decisions;
+}
+
+export function planReminderChannels(input: ReminderChannelInput): ReminderChannel[] {
+  return explainReminderChannels(input)
+    .filter((decision) => decision.allowed)
+    .map((decision) => decision.channel);
 }
 
 export type ReviewDecision = 'send' | 'wait' | 'skip';
