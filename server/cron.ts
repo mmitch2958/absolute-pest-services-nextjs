@@ -60,33 +60,43 @@ async function checkOverdueInvoices(): Promise<void> {
   console.log('[cron] Running overdue invoice check...');
 
   try {
-    // Find sent invoices past their due date
+    // Find unpaid invoices past their due date. A customer who opened the
+    // invoice ("viewed") is still unpaid, so it must become overdue too.
     const overdueRows = await sql`
-      SELECT id, invoice_number, due_date
+      SELECT id, invoice_number, status, due_date
       FROM invoices
-      WHERE status = 'sent'
+      WHERE status IN ('sent', 'viewed')
         AND due_date < NOW()
-    ` as { id: number; invoice_number: string; due_date: Date }[];
+    ` as { id: number; invoice_number: string; status: string; due_date: Date }[];
 
     if (overdueRows.length === 0) {
       console.log('[cron] No overdue invoices found.');
       return;
     }
 
+    let updated = 0;
+
     for (const row of overdueRows) {
-      // Update status to overdue
-      await sql`
+      // Conditional update: if an admin changed the invoice in the meantime,
+      // this row is skipped instead of overwriting the newer status.
+      const changed = (await sql`
         UPDATE invoices
         SET status = 'overdue', updated_at = NOW()
-        WHERE id = ${row.id}
-      `;
+        WHERE id = ${row.id} AND status = ${row.status}
+        RETURNING id
+      `) as Array<{ id: number }>;
+
+      if (changed.length === 0) {
+        console.log(`[cron] Invoice ${row.invoice_number} changed status during the check; skipped.`);
+        continue;
+      }
 
       // Log the status change
       await sql`
         INSERT INTO invoice_status_logs (invoice_id, from_status, to_status, actor, note, created_at)
         VALUES (
           ${row.id},
-          'sent',
+          ${row.status},
           'overdue',
           'system',
           ${`Auto-marked overdue: due date was ${row.due_date.toISOString()}`},
@@ -94,10 +104,11 @@ async function checkOverdueInvoices(): Promise<void> {
         )
       `;
 
+      updated += 1;
       console.log(`[cron] Invoice ${row.invoice_number} marked overdue.`);
     }
 
-    console.log(`[cron] Overdue invoice check complete. Updated ${overdueRows.length} invoice(s).`);
+    console.log(`[cron] Overdue invoice check complete. Updated ${updated} invoice(s).`);
   } catch (err) {
     console.error('[cron] checkOverdueInvoices failed:', err);
   }
