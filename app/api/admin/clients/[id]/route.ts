@@ -25,10 +25,12 @@ export async function GET(
     }
 
     const rows = await sql`
-      SELECT id, name, email, phone, address, contact_person, property_type,
-             client_type, status, notes, review_opt_out, created_at, updated_at
-      FROM clients
-      WHERE id = ${clientId}
+      SELECT c.id, c.name, c.email, c.phone, c.address, c.contact_person,
+             c.property_type, c.client_type, c.status, c.notes, c.review_opt_out,
+             c.created_at, c.updated_at, c.user_id, u.email AS portal_email
+      FROM clients c
+      LEFT JOIN users u ON u.id = c.user_id
+      WHERE c.id = ${clientId}
       LIMIT 1
     `;
 
@@ -71,6 +73,38 @@ export async function PATCH(
     if (body.status !== undefined) updates.status = body.status;
     if (body.notes !== undefined) updates.notes = body.notes;
     if (body.reviewOptOut !== undefined) updates.review_opt_out = body.reviewOptOut;
+
+    // Portal account link (ADR-003). null unlinks; a user id links an existing
+    // customer account. One client per account and one account per client.
+    if (body.portalUserId !== undefined) {
+      if (body.portalUserId === null || body.portalUserId === '') {
+        updates.user_id = null;
+      } else {
+        const portalUserId = Number(body.portalUserId);
+        if (!Number.isInteger(portalUserId) || portalUserId <= 0) {
+          return NextResponse.json({ error: 'Invalid portal account.' }, { status: 400 });
+        }
+
+        const portalUsers = await sql`
+          SELECT id, role FROM users WHERE id = ${portalUserId} LIMIT 1
+        `;
+        if (!portalUsers || portalUsers.length === 0 || portalUsers[0].role !== 'user') {
+          return NextResponse.json({ error: 'Portal account not found.' }, { status: 400 });
+        }
+
+        const otherLinks = await sql`
+          SELECT id FROM clients WHERE user_id = ${portalUserId} AND id <> ${clientId} LIMIT 1
+        `;
+        if (otherLinks && otherLinks.length > 0) {
+          return NextResponse.json(
+            { error: 'That portal account is already linked to another client.' },
+            { status: 409 },
+          );
+        }
+
+        updates.user_id = portalUserId;
+      }
+    }
 
     if (Object.keys(updates).length === 0) {
       return NextResponse.json({ error: 'No valid fields to update' }, { status: 400 });

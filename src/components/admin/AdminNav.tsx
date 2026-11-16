@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import {
   Bug, LayoutDashboard, Users, Wrench, ClipboardCheck,
   Receipt, FileText, Newspaper, Calendar, TrendingUp,
-  LogOut, Menu, X, ClipboardList, Bell
+  LogOut, Menu, X, ClipboardList, Bell, UserRound
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -22,6 +22,7 @@ const navItems = [
   { label: 'Scheduling', icon: Calendar, href: '/admin/scheduling' },
   { label: 'Marketing', icon: TrendingUp, href: '/admin/marketing' },
   { label: 'Reminders', icon: Bell, href: '/admin/settings/reminders' },
+  { label: 'Portal accounts', icon: UserRound, href: '/admin/settings/portal' },
 ]
 
 export default function AdminNav() {
