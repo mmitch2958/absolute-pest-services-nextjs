@@ -12,6 +12,7 @@ import {
   type QueuedJobLog,
 } from './offline-queue';
 import {
+  attachPhotosToJobLog,
   countQueuedJobLogs,
   enqueueJobLog,
   listDueJobLogs,
@@ -80,6 +81,11 @@ export async function syncPendingJobLogs(employeeId: number | null): Promise<Syn
       count: () => countQueuedJobLogs(scope),
       remove: removeJobLog,
       markFailed: markJobLogFailed,
+      // Photos waiting on this log learn the office id before the log record
+      // is removed, so the photo pass can upload them right after.
+      onSaved: async (localId, serverId) => {
+        if (serverId) await attachPhotosToJobLog(localId, serverId);
+      },
     },
     fetchImpl: (url, init) => fetch(url, init),
   });

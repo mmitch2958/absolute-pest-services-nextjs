@@ -10,9 +10,13 @@
  */
 
 import { isDueForSync, isOwnedBy, type QueuedJobLog } from './offline-queue';
+import { isPhotoDue, isPhotoOwnedBy, type QueuedPhoto } from './offline-photos';
 
 const DB_NAME = 'aps-field-offline';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+/** Added in P10: photos waiting for the office, and the job history copy. */
+const PHOTO_STORE = 'job_log_photos';
+const HISTORY_STORE = 'job_history';
 const STORE_NAME = 'job_logs';
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -41,6 +45,14 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         const store = db.createObjectStore(STORE_NAME, { keyPath: 'localId' });
         store.createIndex('createdAt', 'createdAt', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(PHOTO_STORE)) {
+        const photos = db.createObjectStore(PHOTO_STORE, { keyPath: 'localId' });
+        photos.createIndex('jobLocalId', 'jobLocalId', { unique: false });
+        photos.createIndex('createdAt', 'createdAt', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(HISTORY_STORE)) {
+        db.createObjectStore(HISTORY_STORE, { keyPath: 'employeeId' });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -141,4 +153,194 @@ export async function markJobLogFailed(
     tx.onerror = () => reject(tx.error ?? new Error('Could not update the queued job log.'));
     tx.onabort = () => reject(tx.error ?? new Error('Could not update the queued job log.'));
   });
+}
+
+// ─── Photo queue (STE-540 P10) ───────────────────────────────────────────────
+
+/** A queued photo plus the compressed bytes kept on this device. */
+export type StoredPhoto = QueuedPhoto & { blob: Blob };
+
+function sortPhotosOldestFirst(records: StoredPhoto[]): StoredPhoto[] {
+  return records.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+}
+
+export async function enqueuePhoto(record: StoredPhoto): Promise<StoredPhoto> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(PHOTO_STORE, 'readwrite');
+    tx.objectStore(PHOTO_STORE).put(record);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Could not save the photo on this device.'));
+    tx.onabort = () => reject(tx.error ?? new Error('Could not save the photo on this device.'));
+  });
+  return record;
+}
+
+export async function listStoredPhotos(): Promise<StoredPhoto[]> {
+  if (!offlineStorageSupported()) return [];
+  try {
+    const db = await openDb();
+    const records = await requestToPromise(
+      db.transaction(PHOTO_STORE, 'readonly').objectStore(PHOTO_STORE).getAll() as IDBRequest<StoredPhoto[]>,
+    );
+    return sortPhotosOldestFirst(records ?? []);
+  } catch {
+    return [];
+  }
+}
+
+export async function listDuePhotos(
+  nowMs: number,
+  limit: number,
+  employeeId?: number,
+): Promise<StoredPhoto[]> {
+  const records = await listStoredPhotos();
+  return records
+    .filter((record) => (employeeId === undefined ? true : isPhotoOwnedBy(record, employeeId)))
+    .filter((record) => isPhotoDue(record, nowMs))
+    .slice(0, Math.max(1, limit));
+}
+
+export async function countQueuedPhotos(employeeId?: number): Promise<number> {
+  const records = await listStoredPhotos();
+  if (employeeId === undefined) return records.length;
+  return records.filter((record) => isPhotoOwnedBy(record, employeeId)).length;
+}
+
+export async function removePhoto(localId: string): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(PHOTO_STORE, 'readwrite');
+    tx.objectStore(PHOTO_STORE).delete(localId);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Could not clear the sent photo.'));
+    tx.onabort = () => reject(tx.error ?? new Error('Could not clear the sent photo.'));
+  });
+}
+
+export async function markPhotoFailed(
+  localId: string,
+  error: string,
+  nowIso: string,
+): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(PHOTO_STORE, 'readwrite');
+    const store = tx.objectStore(PHOTO_STORE);
+    const getRequest = store.get(localId) as IDBRequest<StoredPhoto | undefined>;
+    getRequest.onsuccess = () => {
+      const record = getRequest.result;
+      if (!record) return;
+      store.put({
+        ...record,
+        status: 'failed',
+        attempts: (record.attempts ?? 0) + 1,
+        lastAttemptAt: nowIso,
+        lastError: error.slice(0, 300),
+      } satisfies StoredPhoto);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Could not update the queued photo.'));
+    tx.onabort = () => reject(tx.error ?? new Error('Could not update the queued photo.'));
+  });
+}
+
+export async function markPhotoUploaded(
+  localId: string,
+  url: string,
+  nowIso: string,
+): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(PHOTO_STORE, 'readwrite');
+    const store = tx.objectStore(PHOTO_STORE);
+    const getRequest = store.get(localId) as IDBRequest<StoredPhoto | undefined>;
+    getRequest.onsuccess = () => {
+      const record = getRequest.result;
+      if (!record) return;
+      store.put({
+        ...record,
+        status: 'uploaded',
+        url,
+        lastAttemptAt: nowIso,
+        lastError: null,
+      } satisfies StoredPhoto);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Could not update the sent photo.'));
+    tx.onabort = () => reject(tx.error ?? new Error('Could not update the sent photo.'));
+  });
+}
+
+/**
+ * The office accepted a job log. Give every photo waiting on it the server id
+ * so the next sync pass can upload them.
+ */
+export async function attachPhotosToJobLog(
+  jobLocalId: string,
+  serverJobLogId: number,
+): Promise<number> {
+  if (!Number.isInteger(serverJobLogId) || serverJobLogId <= 0) return 0;
+  const records = await listStoredPhotos();
+  const waiting = records.filter(
+    (record) => record.jobLocalId === jobLocalId && record.serverJobLogId === null,
+  );
+  if (waiting.length === 0) return 0;
+
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(PHOTO_STORE, 'readwrite');
+    const store = tx.objectStore(PHOTO_STORE);
+    for (const record of waiting) {
+      store.put({ ...record, serverJobLogId } satisfies StoredPhoto);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Could not link the photos to the job log.'));
+    tx.onabort = () => reject(tx.error ?? new Error('Could not link the photos to the job log.'));
+  });
+  return waiting.length;
+}
+
+// ─── Job history copy (STE-540 P10) ─────────────────────────────────────────
+
+export interface StoredHistory {
+  employeeId: number;
+  logs: unknown[];
+  cachedAt: string;
+}
+
+export async function saveJobHistory(
+  employeeId: number,
+  logs: unknown[],
+  cachedAt: string,
+): Promise<void> {
+  if (!Number.isInteger(employeeId) || employeeId <= 0) return;
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(HISTORY_STORE, 'readwrite');
+    tx.objectStore(HISTORY_STORE).put({
+      employeeId,
+      // Keep the copy small; the screen shows 50 records at most anyway.
+      logs: Array.isArray(logs) ? logs.slice(0, 50) : [],
+      cachedAt,
+    } satisfies StoredHistory);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Could not save the job history on this device.'));
+    tx.onabort = () => reject(tx.error ?? new Error('Could not save the job history on this device.'));
+  });
+}
+
+export async function readJobHistory(employeeId: number): Promise<StoredHistory | null> {
+  if (!offlineStorageSupported() || !Number.isInteger(employeeId) || employeeId <= 0) return null;
+  try {
+    const db = await openDb();
+    const record = await requestToPromise(
+      db.transaction(HISTORY_STORE, 'readonly').objectStore(HISTORY_STORE).get(employeeId) as IDBRequest<
+        StoredHistory | undefined
+      >,
+    );
+    return record ?? null;
+  } catch {
+    return null;
+  }
 }

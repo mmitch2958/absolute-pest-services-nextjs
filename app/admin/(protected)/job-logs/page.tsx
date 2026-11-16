@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Search, Loader2, ClipboardList, ChevronDown, ChevronUp, Trash2, MapPin, User, Calendar, DollarSign, FileText, Package, ExternalLink } from 'lucide-react';
+import { Search, Loader2, ClipboardList, ChevronDown, ChevronUp, Trash2, MapPin, User, Calendar, DollarSign, FileText, Package, ExternalLink, Camera } from 'lucide-react';
 import InvoicePrompt from '@/components/admin/InvoicePrompt';
 import Link from 'next/link';
 
@@ -75,6 +75,47 @@ function formatMaterials(materials: any): string | null {
     return materials.items.map((i: any) => `${i.name}${i.quantity ? ` ×${i.quantity}` : ''}`).join(', ');
   }
   return null;
+}
+
+function JobLogPhotoStrip({ logId }: { logId: number }) {
+  const [photos, setPhotos] = useState<Array<{ id: number; url: string; caption: string | null }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    // The strip is mounted per expanded row, so its initial state is already
+    // loading; no synchronous reset is needed when the row opens.
+    fetch(`/api/admin/job-logs/${logId}/photos`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.success) setPhotos(data.photos || []);
+        else setFailed(true);
+      })
+      .catch(() => { if (!cancelled) setFailed(true); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [logId]);
+
+  if (loading) return <p className="text-xs text-slate-400">Loading photos…</p>;
+  if (failed) return <p className="text-xs text-slate-400">Photos could not be loaded.</p>;
+  if (photos.length === 0) return <p className="text-xs text-slate-400">No photos attached.</p>;
+
+  return (
+    <div className="grid grid-cols-5 gap-2">
+      {photos.map((photo) => (
+        <a key={photo.id} href={photo.url} target="_blank" rel="noreferrer" className="block" title={photo.caption || 'Job photo'}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={photo.url}
+            alt={photo.caption || 'Job photo'}
+            className="w-full h-16 object-cover rounded-md border border-slate-200 bg-white"
+          />
+        </a>
+      ))}
+    </div>
+  );
 }
 
 function RowDetail({ log, employees, clients, onStatusChange, onClientChange, onDelete, onInvoiceGenerated }: {
@@ -303,6 +344,13 @@ function RowDetail({ log, employees, clients, onStatusChange, onClientChange, on
               </button>
             ))}
           </div>
+        </div>
+
+        <div>
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1 flex items-center gap-1">
+            <Camera className="w-3 h-3" /> Photos
+          </p>
+          <JobLogPhotoStrip logId={log.id} />
         </div>
 
         <div>

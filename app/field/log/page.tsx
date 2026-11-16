@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ClipboardList, History, LogOut, Loader2, CheckCircle2, Calendar,
   Search, Plus, Package, Boxes, Trash2, Home, Building2,
-  AlertTriangle, CloudOff, RefreshCw,
+  AlertTriangle, CloudOff, RefreshCw, Camera, X,
 } from 'lucide-react';
 import {
   isOfflineMode,
@@ -14,6 +14,14 @@ import {
   syncPendingJobLogs,
 } from '@/lib/offline-client';
 import type { JobLogDraft } from '@/lib/offline-queue';
+import {
+  createPhotoLocalId,
+  pendingPhotoCount,
+  queuePhotoFiles,
+  syncPendingPhotos,
+  uploadPhotosForSavedLog,
+} from '@/lib/offline-photo-client';
+import { MAX_PHOTOS_PER_LOG, photoLimitMessage, validatePhotoFile } from '@/lib/photo-rules';
 
 interface Employee { id: number; name: string; canManageEmployees: boolean; }
 interface ServiceRate { id: number; name: string; description: string | null; defaultRate: string; }
@@ -411,9 +419,13 @@ export default function FieldLogPage() {
 
   const [offline, setOffline] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
+  const [pendingPhotos, setPendingPhotos] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState('');
   const [savedOffline, setSavedOffline] = useState(false);
+  const [photoDrafts, setPhotoDrafts] = useState<Array<{ id: string; file: File; preview: string; caption: string }>>([]);
+  const [photoError, setPhotoError] = useState('');
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const stored = localStorage.getItem('fieldEmployee');
@@ -439,9 +451,15 @@ export default function FieldLogPage() {
 
   async function refreshPendingCount() {
     try {
-      setPendingCount(await pendingJobLogCount(employee?.id ?? null));
+      const [logs, photos] = await Promise.all([
+        pendingJobLogCount(employee?.id ?? null),
+        pendingPhotoCount(employee?.id ?? null),
+      ]);
+      setPendingCount(logs);
+      setPendingPhotos(photos);
     } catch {
       setPendingCount(0);
+      setPendingPhotos(0);
     }
   }
 
@@ -455,12 +473,20 @@ export default function FieldLogPage() {
     setSyncNotice('');
     try {
       const summary = await syncPendingJobLogs(employee?.id ?? null);
+      // Photos can only go after their job log exists, so they run second.
+      const photos = await syncPendingPhotos(employee?.id ?? null);
       await refreshPendingCount();
       const sent = summary.created + summary.duplicate;
+      const photosSent = photos.uploaded;
       if (summary.failed > 0) {
         setSyncNotice(summary.errors[0] || 'Some job logs could not be sent yet. They stay on this device.');
-      } else if (sent > 0) {
-        setSyncNotice(`${sent} job log${sent === 1 ? '' : 's'} sent to the office.`);
+      } else if (photos.failed > 0) {
+        setSyncNotice(photos.errors[0] || 'The job logs were sent, but some photos could not be sent yet.');
+      } else if (sent > 0 || photosSent > 0) {
+        const parts: string[] = [];
+        if (sent > 0) parts.push(`${sent} job log${sent === 1 ? '' : 's'}`);
+        if (photosSent > 0) parts.push(`${photosSent} photo${photosSent === 1 ? '' : 's'}`);
+        setSyncNotice(`${parts.join(' and ')} sent to the office.`);
       }
     } catch {
       setSyncNotice('Could not reach the office. The job logs stay on this device.');
@@ -476,6 +502,10 @@ export default function FieldLogPage() {
     setWorkPerformed(''); setSelectedRateId(null); setAmount('200.00');
     setRateSearch(''); setMaterialEntries([createBlankEntry()]);
     setJobDate(new Date().toISOString().split('T')[0]);
+    photoDrafts.forEach((draft) => URL.revokeObjectURL(draft.preview));
+    setPhotoDrafts([]);
+    setPhotoError('');
+    if (photoInputRef.current) photoInputRef.current.value = '';
   }
 
   const locationsForCustomer = customerName
@@ -535,8 +565,58 @@ export default function FieldLogPage() {
     return active.length > 0 ? active : null;
   }
 
+  function addPhotoFiles(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setPhotoError('');
+    const accepted: Array<{ id: string; file: File; preview: string; caption: string }> = [];
+    let rejected: string | null = null;
+
+    for (const file of Array.from(files)) {
+      if (photoDrafts.length + accepted.length >= MAX_PHOTOS_PER_LOG) {
+        rejected = photoLimitMessage();
+        break;
+      }
+      const check = validatePhotoFile(file);
+      if (!check.ok) {
+        rejected = check.issue.message;
+        continue;
+      }
+      accepted.push({
+        id: createPhotoLocalId(),
+        file,
+        preview: URL.createObjectURL(file),
+        caption: '',
+      });
+    }
+
+    if (accepted.length > 0) setPhotoDrafts((prev) => [...prev, ...accepted]);
+    if (rejected) setPhotoError(rejected);
+    if (photoInputRef.current) photoInputRef.current.value = '';
+  }
+
+  function removePhotoDraft(id: string) {
+    setPhotoDrafts((prev) => {
+      const target = prev.find((draft) => draft.id === id);
+      if (target) URL.revokeObjectURL(target.preview);
+      return prev.filter((draft) => draft.id !== id);
+    });
+    setPhotoError('');
+  }
+
+  function setPhotoCaption(id: string, caption: string) {
+    setPhotoDrafts((prev) => prev.map((draft) => (draft.id === id ? { ...draft, caption } : draft)));
+  }
+
   async function saveOnDevice(draft: JobLogDraft) {
-    await queueJobLogDraft(draft, employee?.id ?? null);
+    const record = await queueJobLogDraft(draft, employee?.id ?? null);
+    if (photoDrafts.length > 0) {
+      const queued = await queuePhotoFiles({
+        jobLocalId: record.localId,
+        employeeId: employee?.id ?? null,
+        photos: photoDrafts.map((photo) => ({ file: photo.file, caption: photo.caption })),
+      });
+      if (queued.errors.length > 0) setPhotoError(queued.errors[0]);
+    }
     setSavedOffline(true);
     setSubmitted(true);
     await refreshPendingCount();
@@ -590,6 +670,19 @@ export default function FieldLogPage() {
 
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
+
+      if (photoDrafts.length > 0 && data.log?.id) {
+        const upload = await uploadPhotosForSavedLog({
+          jobLocalId: createPhotoLocalId(),
+          serverJobLogId: Number(data.log.id),
+          employeeId: employee?.id ?? null,
+          photos: photoDrafts.map((photo) => ({ file: photo.file, caption: photo.caption })),
+        });
+        if (upload.queued > 0) {
+          setSyncNotice(`${upload.queued} photo${upload.queued === 1 ? '' : 's'} could not be sent yet. ${upload.errors[0] ?? ''}`.trim());
+        }
+      }
+
       setSubmitted(true);
       setTimeout(() => { setSubmitted(false); resetForm(); }, 2500);
     } catch (err: any) {
@@ -619,6 +712,7 @@ export default function FieldLogPage() {
             ? 'There is no connection to the office right now. This job log is stored on this device and sends by itself when the connection returns.'
             : 'Your job has been saved successfully.'}
         </p>
+        {photoError && <p className="text-sm text-amber-600 text-center max-w-xs">{photoError}</p>}
       </div>
     );
   }
@@ -640,7 +734,7 @@ export default function FieldLogPage() {
       </header>
 
       <div className="flex-1 overflow-y-auto pb-24">
-        {(pendingCount > 0 || offline) && (
+        {(pendingCount > 0 || pendingPhotos > 0 || offline) && (
           <div className="max-w-lg mx-auto px-4 pt-3">
             <div className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${
               offline ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-amber-50 border-amber-200 text-amber-800'
@@ -653,8 +747,8 @@ export default function FieldLogPage() {
               <div className="flex-1 space-y-0.5">
                 <p className="font-medium">
                   {offline
-                    ? 'No connection. New job logs are kept on this device.'
-                    : `${pendingCount} job log${pendingCount === 1 ? '' : 's'} waiting to send to the office.`}
+                    ? 'No connection. New job logs and photos are kept on this device.'
+                    : `${pendingCount} job log${pendingCount === 1 ? '' : 's'} and ${pendingPhotos} photo${pendingPhotos === 1 ? '' : 's'} waiting to send to the office.`}
                 </p>
                 {syncNotice && <p>{syncNotice}</p>}
               </div>
@@ -859,6 +953,68 @@ export default function FieldLogPage() {
             <label className="text-sm font-medium text-slate-700">Job Date</label>
             <input type="date" value={jobDate} onChange={e => setJobDate(e.target.value)}
               className="w-full h-12 px-3 text-base text-black border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-green-500/50" />
+          </div>
+
+          {/* Photos */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-sm font-medium text-slate-700 flex items-center gap-1.5">
+                <Camera className="w-4 h-4 text-slate-400" /> Photos
+              </label>
+              <span className="text-xs text-slate-400">{photoDrafts.length} of {MAX_PHOTOS_PER_LOG}</span>
+            </div>
+
+            {photoDrafts.length > 0 && (
+              <div className="grid grid-cols-2 gap-2">
+                {photoDrafts.map((draft) => (
+                  <div key={draft.id} className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                    <div className="relative">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={draft.preview} alt="Selected job photo" className="w-full h-28 object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => removePhotoDraft(draft.id)}
+                        aria-label="Remove photo"
+                        className="absolute top-1 right-1 w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={draft.caption}
+                      onChange={(e) => setPhotoCaption(draft.id, e.target.value)}
+                      placeholder="Caption (optional)"
+                      maxLength={200}
+                      className="w-full px-2 py-1.5 text-xs text-black border-t border-slate-100 focus:outline-none"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              capture="environment"
+              className="hidden"
+              onChange={(e) => addPhotoFiles(e.target.files)}
+            />
+
+            <button
+              type="button"
+              onClick={() => photoInputRef.current?.click()}
+              disabled={photoDrafts.length >= MAX_PHOTOS_PER_LOG}
+              className="w-full flex items-center justify-center gap-2 h-11 border-2 border-dashed border-slate-300 rounded-xl text-sm font-medium text-slate-500 hover:border-green-400 hover:text-green-600 transition-colors disabled:opacity-50"
+            >
+              <Camera className="w-4 h-4" /> Add photo
+            </button>
+            {photoError && <p className="text-xs text-red-600">{photoError}</p>}
+            {offline && photoDrafts.length > 0 && (
+              <p className="text-xs text-slate-500">Photos are kept on this device and sent with the job log.</p>
+            )}
           </div>
 
           <button type="submit" disabled={submitting}

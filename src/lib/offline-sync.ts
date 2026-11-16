@@ -23,6 +23,11 @@ export interface SyncStore {
   count(): Promise<number>;
   remove(localId: string): Promise<void>;
   markFailed(localId: string, error: string, nowIso: string): Promise<void>;
+  /**
+   * Called before the record is removed, with the office id. The photo queue
+   * uses it to learn which saved job log its photos belong to.
+   */
+  onSaved?(localId: string, serverId: number | null): Promise<void>;
 }
 
 export interface SyncResponse {
@@ -181,6 +186,13 @@ export async function syncQueuedJobLogs(options: {
         if (result.status === 'created') summary.created += 1;
         else summary.duplicate += 1;
         progressed += 1;
+        if (store.onSaved) {
+          try {
+            await store.onSaved(record.localId, result.id ?? null);
+          } catch {
+            // A photo link failure must not turn a saved job log into a failure.
+          }
+        }
         await store.remove(record.localId);
         continue;
       }

@@ -8,7 +8,8 @@
     "start": "concurrently \"next start -p 5000\" \"node server/cron.ts\"",
     "lint": "eslint",
     "test:dependencies": "node --import tsx --test scripts/dependency-security.test.ts scripts/sendgrid.test.ts",
-    "test:offline": "node --import tsx --test scripts/offline-sync.test.ts"
+    "test:offline": "node --import tsx --test scripts/offline-sync.test.ts",
+    "test:photos": "node --import tsx --test scripts/photo-rules.test.ts scripts/offline-photos.test.ts scripts/offline-photo-sync.test.ts scripts/offline-history.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",
