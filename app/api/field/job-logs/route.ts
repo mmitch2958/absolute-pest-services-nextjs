@@ -3,12 +3,9 @@ import { getFieldSession } from '@/lib/field-session';
 import { sql } from '@/lib/db';
 import { sendJobLogNotification } from '@/lib/email';
 import { sendJobLogSMS } from '@/lib/sms';
-<<<<<<< HEAD
 import { isJobLogValidationError, parseAmount, parseJobDate } from '@/lib/job-log-validation';
-=======
 import { listPhotosForLogs } from '@/lib/job-photo-queries';
 import { serializePhotos } from '@/lib/photo-rules';
->>>>>>> codex/STE-540-p10-offline-photos-history
 
 export async function POST(request: NextRequest) {
   try {

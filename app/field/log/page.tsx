@@ -499,7 +499,7 @@ export default function FieldLogPage() {
     setCustomerName(''); setCustomerAddingNew(false); setNewCustomerAddress('');
     setPropertyType('residential'); setSiteLocation(''); setLocationAddingNew(false);
     setSiteAddress(''); setServicedArea(''); setAreaAddingNew(false);
-    setWorkPerformed(''); setSelectedRateId(null); setAmount('200.00');
+    setWorkPerformed(''); setSelectedRateId(null); setAmount('');
     setRateSearch(''); setMaterialEntries([createBlankEntry()]);
     setJobDate(new Date().toISOString().split('T')[0]);
     photoDrafts.forEach((draft) => URL.revokeObjectURL(draft.preview));
@@ -685,19 +685,7 @@ export default function FieldLogPage() {
       }
 
       setSubmitted(true);
-<<<<<<< HEAD
-      setTimeout(() => {
-        setSubmitted(false);
-        setCustomerName(''); setCustomerAddingNew(false); setNewCustomerAddress('');
-        setPropertyType('residential'); setSiteLocation(''); setLocationAddingNew(false);
-        setSiteAddress(''); setServicedArea(''); setAreaAddingNew(false);
-        setWorkPerformed(''); setSelectedRateId(null); setAmount('');
-        setRateSearch(''); setMaterialEntries([createBlankEntry()]);
-        setJobDate(new Date().toISOString().split('T')[0]);
-      }, 2500);
-=======
       setTimeout(() => { setSubmitted(false); resetForm(); }, 2500);
->>>>>>> codex/STE-540-p9-offline-foundation
     } catch (err: any) {
       setError(err.message || 'Failed to submit. Try again.');
     } finally {
