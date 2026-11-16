@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test:dependencies": "node --import tsx --test scripts/dependency-security.test.ts scripts/sendgrid.test.ts",
     "test:session": "node --import tsx --test scripts/session-secret.test.ts",
-    "test:job-logs": "node --import tsx --test scripts/job-log-validation.test.ts"
+    "test:job-logs": "node --import tsx --test scripts/job-log-validation.test.ts",
+    "test:job-log-filters": "node --import tsx --test scripts/job-log-filters.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",
