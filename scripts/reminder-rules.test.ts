@@ -11,7 +11,7 @@ import {
   reminderJobEnabled,
   settingsLookup,
   unsubscribeUrlFor,
-} from '../src/lib/reminder-rules.ts';
+} from '../src/lib/reminder-rules';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;

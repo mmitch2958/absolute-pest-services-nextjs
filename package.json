@@ -12,7 +12,7 @@
     "test:session": "node --import tsx --test scripts/session-secret.test.ts",
     "test:job-logs": "node --import tsx --test scripts/job-log-validation.test.ts",
     "test:job-log-filters": "node --import tsx --test scripts/job-log-filters.test.ts",
-    "test:reminders": "node --test scripts/reminder-rules.test.ts scripts/unsubscribe-token.test.ts",
+    "test:reminders": "node --import tsx --test scripts/reminder-rules.test.ts scripts/unsubscribe-token.test.ts",
     "test:reminder-admin": "node --import tsx --test scripts/reminder-admin.test.ts",
     "test:portal": "node --import tsx --test scripts/portal-accounts.test.ts",
     "test:portal-pages": "node --import tsx --test scripts/portal-requests.test.ts",

@@ -5,7 +5,7 @@ import {
   normalizeEmail,
   unsubscribeSecret,
   verifyUnsubscribeToken,
-} from '../src/lib/unsubscribe-token.ts';
+} from '../src/lib/unsubscribe-token';
 
 const SECRET = 'test-secret-value-with-enough-length';
 const NOW = new Date('2026-11-16T12:00:00.000Z');
