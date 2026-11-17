@@ -250,7 +250,14 @@ export function reportRowCsvValues(row: ReportRow): Array<string | null> {
  */
 export function csvCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return '';
-  const text = String(value);
+  let text = String(value);
+  // Spreadsheet formula guard: Excel and Google Sheets execute a cell whose
+  // text starts with `=`, `+`, `-`, `@`, a tab or a carriage return. A job note
+  // or client name is free text, so prefix an apostrophe and keep it text.
+  // A real number (including a negative amount) is left alone so money columns
+  // stay numeric in the spreadsheet.
+  const numeric = /^-?\d+(\.\d+)?$/.test(text);
+  if (!numeric && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

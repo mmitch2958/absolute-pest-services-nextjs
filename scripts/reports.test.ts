@@ -335,3 +335,36 @@ test('CSV filename states the exported date range', () => {
   assert.equal(reportCsvFileName(null, '2026-01-31'), 'absolute-pest-report-through-2026-01-31.csv');
   assert.equal(reportCsvFileName(null, null), 'absolute-pest-report-all-dates.csv');
 });
+
+test('CSV neutralizes spreadsheet formulas in free-text cells', () => {
+  assert.equal(csvCell('=SUM(A1:A9)'), "'=SUM(A1:A9)");
+  assert.equal(csvCell('+1 (555) 0100'), "'+1 (555) 0100");
+  assert.equal(csvCell('@SUM'), "'@SUM");
+  assert.equal(csvCell('\tcmd'), "'\tcmd");
+  assert.equal(
+    csvCell('=HYPERLINK("http://x","y")'),
+    '"\'=HYPERLINK(""http://x"",""y"")"',
+  );
+});
+
+test('CSV keeps real numbers numeric, including negative amounts', () => {
+  assert.equal(csvCell('-12.34'), '-12.34');
+  assert.equal(csvCell(1234.5), '1234.5');
+  assert.equal(csvCell('0.00'), '0.00');
+});
+
+test('a formula in a report row is neutralized end to end', () => {
+  const suspicious = normalizeReportRow({
+    ...fixture[0],
+    customer_name: '=cmd|calc',
+    amount: '-15.00',
+  });
+  const csv = toCsv(['Customer', 'Amount'], [
+    [reportRowCsvValues(suspicious)[1], reportRowCsvValues(suspicious)[7]],
+  ]);
+  assert.equal(
+    csv,
+    "Customer,Amount\r\n'=cmd|calc,-15.00\r\n",
+    'the formula is neutralized while the negative amount stays numeric',
+  );
+});
