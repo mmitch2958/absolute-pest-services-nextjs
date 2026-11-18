@@ -60,6 +60,9 @@ SMS_RECIPIENT_OFFICE = ""
 SMS_RECIPIENT_PERSONAL = "4849052263"
 BLOG_IMAGE_BUCKET_ID = "replit-objstore-83bdcd68-934e-4142-9c77-e16e5b86a038"
 
+[userenv.development]
+NODE_OPTIONS = "--require=/tmp/aps-e2e-outbound-block.cjs"
+
 [objectStorage]
 defaultBucketID = "replit-objstore-83bdcd68-934e-4142-9c77-e16e5b86a038"
 

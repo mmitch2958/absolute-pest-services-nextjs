@@ -29,6 +29,10 @@ interface EntryResult {
   message?: string;
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export async function POST(request: NextRequest) {
   try {
     const session = await getFieldSession();
@@ -198,7 +202,7 @@ export async function POST(request: NextRequest) {
             jobDate: entry.payload.jobDate,
           }).catch((error) => console.error('[field/sync] SMS notification failed:', error));
         } catch (error) {
-          console.error('[field/sync] Insert error:', error);
+          console.error('[field/sync] Insert error:', errorMessage(error));
           results.push({
             localId: entry.localId,
             status: 'failed',
@@ -214,7 +218,7 @@ export async function POST(request: NextRequest) {
       results,
     });
   } catch (error) {
-    console.error('[field/sync] POST error:', error);
+    console.error('[field/sync] POST error:', errorMessage(error));
     return NextResponse.json({ success: false, message: 'Internal server error' }, { status: 500 });
   }
 }
