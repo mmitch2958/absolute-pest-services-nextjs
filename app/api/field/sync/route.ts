@@ -29,6 +29,10 @@ interface EntryResult {
   message?: string;
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export async function POST(request: NextRequest) {
   try {
     const session = await getFieldSession();
@@ -118,6 +122,7 @@ export async function POST(request: NextRequest) {
           continue;
         }
 
+        let stage = 'resolve-client';
         try {
           const clientId = await resolveClientForJobLog({
             clientId: entry.payload.clientId,
@@ -131,12 +136,20 @@ export async function POST(request: NextRequest) {
             ? JSON.stringify(entry.payload.materials)
             : null;
           const flagged = needsAdminReview(entry.clientCreatedAt, nowMs);
+          const clientIdValue = clientId == null ? '' : String(clientId);
+          const serviceRateIdValue =
+            entry.payload.serviceRateId == null ? '' : String(entry.payload.serviceRateId);
+          const siteAddressValue = entry.payload.siteAddress ?? '';
+          const materialsValue = materials ?? '';
 
+          // Blank optional values must become typed SQL NULLs, not empty
+          // strings that PostgreSQL rejects for integer and JSON columns.
           // The NOT EXISTS guard makes a repeated sync (two tabs, a retry the
           // server already handled, or a second device with the same id) a
           // duplicate instead of a second row. A unique index on
           // (employee_id, local_id) would make this airtight; that needs a
           // migration and Mike's approval, so it is listed as a gap.
+          stage = 'insert-job-log';
           const [created] = (await sql`
             INSERT INTO job_logs (
               employee_id, customer_name, client_id, site_location, site_address,
@@ -145,11 +158,13 @@ export async function POST(request: NextRequest) {
               needs_admin_review, created_at
             )
             SELECT
-              ${session.employeeId}, ${entry.payload.customerName}, ${clientId},
-              ${entry.payload.siteLocation}, ${entry.payload.siteAddress},
+              ${session.employeeId}, ${entry.payload.customerName},
+              NULLIF(${clientIdValue}, '')::integer,
+              ${entry.payload.siteLocation}, NULLIF(${siteAddressValue}, ''),
               ${entry.payload.servicedArea}, ${entry.payload.workPerformed},
               ${jobDateToIso(entry.payload.jobDate)}::timestamptz, 'completed',
-              ${entry.payload.serviceRateId}, ${entry.payload.amount}, ${materials},
+              NULLIF(${serviceRateIdValue}, '')::integer, ${entry.payload.amount},
+              NULLIF(${materialsValue}, '')::jsonb,
               ${entry.localId}, ${entry.clientCreatedAt}::timestamptz, NOW(),
               ${flagged}, NOW()
             WHERE NOT EXISTS (
@@ -180,6 +195,7 @@ export async function POST(request: NextRequest) {
           // logged offline is not silent. Fire and forget: a mail or SMS
           // failure must not turn a saved job log into a failed sync.
           const employeeName = session.employeeName ?? 'Technician';
+          stage = 'schedule-notifications';
           sendJobLogNotification({
             employeeName,
             customerName: entry.payload.customerName,
@@ -198,7 +214,7 @@ export async function POST(request: NextRequest) {
             jobDate: entry.payload.jobDate,
           }).catch((error) => console.error('[field/sync] SMS notification failed:', error));
         } catch (error) {
-          console.error('[field/sync] Insert error:', error);
+          console.error('[field/sync] Entry processing error:', stage, errorMessage(error));
           results.push({
             localId: entry.localId,
             status: 'failed',
@@ -214,7 +230,7 @@ export async function POST(request: NextRequest) {
       results,
     });
   } catch (error) {
-    console.error('[field/sync] POST error:', error);
+    console.error('[field/sync] POST error:', errorMessage(error));
     return NextResponse.json({ success: false, message: 'Internal server error' }, { status: 500 });
   }
 }
