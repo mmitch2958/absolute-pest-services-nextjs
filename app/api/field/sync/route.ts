@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFieldSession } from '@/lib/field-session';
 import { sql } from '@/lib/db';
-import { resolveClientForJobLog } from '@/lib/job-log-client';
+import { resolveClientForJobLog, type QueryTag } from '@/lib/job-log-client';
+import { saveOfflineJobLog } from '@/lib/offline-sync-persistence';
 import { sendJobLogNotification } from '@/lib/email';
 import { sendJobLogSMS } from '@/lib/sms';
 import {
@@ -107,8 +108,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (prepared.length > 0) {
+      const query = sql as QueryTag;
       const localIds = prepared.map((entry) => entry.localId);
-      const existingRows = (await sql`
+      const existingRows = (await query`
         SELECT id, local_id FROM job_logs
         WHERE employee_id = ${session.employeeId}
           AND local_id = ANY(${localIds}::text[])
@@ -124,7 +126,7 @@ export async function POST(request: NextRequest) {
 
         let stage = 'resolve-client';
         try {
-          const clientId = await resolveClientForJobLog({
+          const clientId = await resolveClientForJobLog(query, {
             clientId: entry.payload.clientId,
             customerName: entry.payload.customerName,
             siteAddress: entry.payload.siteAddress,
@@ -132,64 +134,29 @@ export async function POST(request: NextRequest) {
             propertyType: entry.payload.propertyType,
           });
 
-          const materials = entry.payload.materials
-            ? JSON.stringify(entry.payload.materials)
-            : null;
           const flagged = needsAdminReview(entry.clientCreatedAt, nowMs);
-          const clientIdValue = clientId == null ? '' : String(clientId);
-          const serviceRateIdValue =
-            entry.payload.serviceRateId == null ? '' : String(entry.payload.serviceRateId);
-          const siteAddressValue = entry.payload.siteAddress ?? '';
-          const materialsValue = materials ?? '';
-
-          // Blank optional values must become typed SQL NULLs, not empty
-          // strings that PostgreSQL rejects for integer and JSON columns.
-          // The NOT EXISTS guard makes a repeated sync (two tabs, a retry the
-          // server already handled, or a second device with the same id) a
-          // duplicate instead of a second row. A unique index on
-          // (employee_id, local_id) would make this airtight; that needs a
-          // migration and Mike's approval, so it is listed as a gap.
           stage = 'insert-job-log';
-          const [created] = (await sql`
-            INSERT INTO job_logs (
-              employee_id, customer_name, client_id, site_location, site_address,
-              serviced_area, work_performed, job_date, status, service_rate_id,
-              amount, materials, local_id, client_created_at, server_received_at,
-              needs_admin_review, created_at
-            )
-            SELECT
-              ${session.employeeId}, ${entry.payload.customerName},
-              NULLIF(${clientIdValue}, '')::integer,
-              ${entry.payload.siteLocation}, NULLIF(${siteAddressValue}, ''),
-              ${entry.payload.servicedArea}, ${entry.payload.workPerformed},
-              ${jobDateToIso(entry.payload.jobDate)}::timestamptz, 'completed',
-              NULLIF(${serviceRateIdValue}, '')::integer, ${entry.payload.amount},
-              NULLIF(${materialsValue}, '')::jsonb,
-              ${entry.localId}, ${entry.clientCreatedAt}::timestamptz, NOW(),
-              ${flagged}, NOW()
-            WHERE NOT EXISTS (
-              SELECT 1 FROM job_logs
-              WHERE employee_id = ${session.employeeId} AND local_id = ${entry.localId}
-            )
-            RETURNING id
-          `) as Array<{ id: number }>;
+          const saved = await saveOfflineJobLog(
+            query,
+            session.employeeId!,
+            entry.localId,
+            clientId,
+            { ...entry.payload, jobDate: jobDateToIso(entry.payload.jobDate) },
+            entry.clientCreatedAt,
+            flagged,
+          );
 
-          if (!created) {
-            const [existingRow] = (await sql`
-              SELECT id FROM job_logs
-              WHERE employee_id = ${session.employeeId} AND local_id = ${entry.localId}
-              LIMIT 1
-            `) as Array<{ id: number }>;
+          if (saved.status === 'duplicate') {
             results.push({
               localId: entry.localId,
               status: 'duplicate',
-              id: existingRow?.id ?? null,
+              id: saved.id,
             });
             continue;
           }
 
-          results.push({ localId: entry.localId, status: 'created', id: created.id });
-          existing.set(entry.localId, created.id);
+          results.push({ localId: entry.localId, status: 'created', id: saved.id });
+          existing.set(entry.localId, saved.id);
 
           // Same office notifications as the live field endpoint, so a job
           // logged offline is not silent. Fire and forget: a mail or SMS
