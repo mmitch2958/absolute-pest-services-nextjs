@@ -6,7 +6,10 @@
  * technician is never blocked in the field.
  */
 
-import { sql } from './db';
+export type QueryTag = (
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+) => Promise<Array<Record<string, unknown>>>;
 
 export interface ClientResolutionInput {
   clientId: number | null;
@@ -17,22 +20,35 @@ export interface ClientResolutionInput {
 }
 
 export async function resolveClientForJobLog(
+  query: QueryTag,
   input: ClientResolutionInput,
 ): Promise<number | null> {
   if (input.clientId) return input.clientId;
 
-  const [existing] = await sql`
+  const [existing] = await query`
     SELECT id FROM clients
     WHERE LOWER(TRIM(name)) = LOWER(TRIM(${input.customerName}))
     LIMIT 1
   `;
-  if (existing) return existing.id;
+  if (existing) return Number(existing.id);
 
   const address = input.newCustomerAddress || input.siteAddress || null;
   try {
-    const [created] = await sql`
-      INSERT INTO clients (name, address, property_type, client_type, status, created_at)
+    // Neon HTTP can commit an INSERT while returning no rows for RETURNING.
+    // Allocate the serial id with a SELECT, insert it explicitly, then verify
+    // the saved row with a normal SELECT so the job log keeps its client link.
+    const [sequence] = await query`
+      SELECT nextval(pg_get_serial_sequence('clients', 'id'))::integer AS id
+    `;
+    const clientId = Number(sequence?.id);
+    if (!Number.isSafeInteger(clientId) || clientId <= 0) {
+      throw new Error('Could not allocate a client id');
+    }
+
+    await query`
+      INSERT INTO clients (id, name, address, property_type, client_type, status, created_at)
       VALUES (
+        ${clientId},
         ${input.customerName},
         ${address},
         ${input.propertyType},
@@ -40,9 +56,12 @@ export async function resolveClientForJobLog(
         'pending',
         NOW()
       )
-      RETURNING id
     `;
-    return created?.id ?? null;
+
+    const [created] = await query`
+      SELECT id FROM clients WHERE id = ${clientId} LIMIT 1
+    `;
+    return created ? Number(created.id) : null;
   } catch (error) {
     console.error('[job-log-client] Auto-create client error:', error);
     return null;

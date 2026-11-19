@@ -6,6 +6,7 @@ import {
   Calendar,
   Download,
   DollarSign,
+  FileText,
   Loader2,
   MapPin,
   Receipt,
@@ -164,6 +165,7 @@ export default function ReportsPage() {
   }
 
   const exportHref = `/api/admin/reports?${filtersToQuery(applied, { format: 'csv' })}`;
+  const pdfHref = `/api/admin/reports/export?${filtersToQuery(applied, { format: 'pdf' })}`;
   const firstRowNumber = summary.jobCount === 0 ? 0 : (page - 1) * pageSize + 1;
   const lastRowNumber = Math.min(page * pageSize, summary.jobCount);
 
@@ -181,13 +183,22 @@ export default function ReportsPage() {
             </p>
           </div>
         </div>
-        <a
-          href={exportHref}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-white border border-slate-300 rounded-lg hover:bg-slate-50 font-medium text-slate-700"
-        >
-          <Download className="w-4 h-4" />
-          Export CSV
-        </a>
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={pdfHref}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-white border border-slate-300 rounded-lg hover:bg-slate-50 font-medium text-slate-700"
+          >
+            <FileText className="w-4 h-4" />
+            Download PDF
+          </a>
+          <a
+            href={exportHref}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-white border border-slate-300 rounded-lg hover:bg-slate-50 font-medium text-slate-700"
+          >
+            <Download className="w-4 h-4" />
+            Export CSV
+          </a>
+        </div>
       </div>
 
       <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
