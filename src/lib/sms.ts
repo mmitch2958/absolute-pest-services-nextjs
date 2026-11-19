@@ -7,6 +7,13 @@ const fromNumber = process.env.TWILIO_PHONE_NUMBER;
 const officeRaw = process.env.SMS_RECIPIENT_OFFICE ?? '';
 const personalRaw = process.env.SMS_RECIPIENT_PERSONAL ?? '';
 
+type SmsEnvironment = Record<string, string | undefined>;
+
+function smsConfiguration(env: SmsEnvironment = process.env): boolean {
+  return env.APS_SMS_ENABLED === 'true' &&
+    Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_PHONE_NUMBER);
+}
+
 // Normalise to E.164 — strips non-digits and prepends +1 if 10 digits
 function toE164(raw: string): string | null {
   const digits = raw.replace(/\D/g, '');
@@ -18,7 +25,7 @@ function toE164(raw: string): string | null {
 const RECIPIENTS = [toE164(officeRaw), toE164(personalRaw)].filter(Boolean) as string[];
 
 function getClient() {
-  if (!accountSid || !authToken) return null;
+  if (!smsConfiguration()) return null;
   return twilio(accountSid, authToken);
 }
 
@@ -29,7 +36,7 @@ function errorMessage(error: unknown): string {
 async function sendOne(to: string, body: string): Promise<void> {
   const client = getClient();
   if (!client || !fromNumber) {
-    console.warn('[sms] Twilio not configured — skipping SMS to', to);
+    console.warn('[sms] SMS disabled or not configured — skipping SMS to', to);
     return;
   }
   try {
@@ -118,8 +125,8 @@ export async function sendJobLogSMS(data: {
 // Customer reminders (ported from the legacy APS reminder service)
 // ---------------------------------------------------------------------------
 
-export function isSMSConfigured(): boolean {
-  return Boolean(accountSid && authToken && fromNumber);
+export function isSMSConfigured(env: SmsEnvironment = process.env): boolean {
+  return smsConfiguration(env);
 }
 
 export interface AppointmentReminderSMS {
