@@ -70,8 +70,9 @@ test('development still rejects a configured but too-short secret', () => {
 test('getSessionSecret caches the resolved value', () => {
   const original = process.env.SESSION_SECRET;
   const originalEnv = process.env.NODE_ENV;
+  const mutableEnv = process.env as unknown as Record<string, string | undefined>;
   try {
-    process.env.NODE_ENV = 'production';
+    mutableEnv.NODE_ENV = 'production';
     process.env.SESSION_SECRET = validSecret;
     resetSessionSecretCache();
     assert.equal(getSessionSecret(), validSecret);
@@ -85,7 +86,7 @@ test('getSessionSecret caches the resolved value', () => {
     resetSessionSecretCache();
     if (original === undefined) delete process.env.SESSION_SECRET;
     else process.env.SESSION_SECRET = original;
-    if (originalEnv === undefined) delete process.env.NODE_ENV;
-    else process.env.NODE_ENV = originalEnv;
+    if (originalEnv === undefined) delete mutableEnv.NODE_ENV;
+    else mutableEnv.NODE_ENV = originalEnv;
   }
 });

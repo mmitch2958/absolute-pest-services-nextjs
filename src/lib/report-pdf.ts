@@ -210,7 +210,7 @@ function drawVisitRow(pdf: PdfWriter, row: ReportRow, period: string, generatedA
   }
 
   const top = pdf.cursor;
-  let baseline = top + 11.5;
+  const baseline = top + 11.5;
 
   const paint = (lines: string[], x: number) => {
     let y = baseline;
