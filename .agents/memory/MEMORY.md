@@ -6,3 +6,4 @@
 - [Shared main branch coordination](shared-main-coordination.md) — keep GitHub main synchronized before publishing; inspect outgoing file deletions because other teams share it
 - [APS messaging channels](aps-messaging-channels.md) — website submissions use email; SMS is not in use and must stay off unless approved
 - [Temporary Replit port mappings](temporary-replit-port-mappings.md) — temporary dev servers can add tracked `.replit` port entries; remove only the generated mapping after stopping them
+- [Node TypeScript test imports](node-typescript-test-imports.md) — preserve `.ts` import suffixes for native Node tests and enable TypeScript's no-emit extension option
