@@ -5,7 +5,7 @@ import { Phone, Calendar, CheckCircle, AlertTriangle } from 'lucide-react'
 import ConversionCard from '@/components/forms/ConversionCard'
 
 export const metadata: Metadata = {
-  title: 'Carpenter Bee Control & Identification Guide | Absolute Pest Services',
+  title: 'Carpenter Bee Control & Identification Guide',
   description:
     'Learn to identify carpenter bees, spot the signs of infestation, and understand the damage they cause. Expert carpenter bee info for PA & DE homeowners from Absolute Pest Services.',
   alternates: { canonical: 'https://absolutepestservices.com/carpenter-bee-control' },

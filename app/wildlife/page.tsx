@@ -28,7 +28,7 @@ const faqs = [
 ]
 
 export const metadata: Metadata = {
-  title: 'Wildlife Services | Absolute Pest Services',
+  title: 'Wildlife Services',
   description:
     'Full-service wildlife management in PA & DE. Removal, exclusion & prevention for raccoons, squirrels, bats, groundhogs & more. Call 484-643-2225.',
   alternates: { canonical: 'https://absolutepestservices.com/wildlife' },

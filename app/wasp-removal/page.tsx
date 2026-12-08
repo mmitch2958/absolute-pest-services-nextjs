@@ -5,7 +5,7 @@ import ConversionCard from '@/components/forms/ConversionCard'
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
-    title: 'Wasp & Hornet Removal Services | Absolute Pest Services PA & DE',
+    title: 'Wasp & Hornet Removal in PA & DE',
     description:
       'Professional wasp and hornet nest removal in Chester County, Delaware County, Montgomery County PA and New Castle County DE. Safe same-day service. Call 484-643-2225.',
     keywords: [
@@ -33,7 +33,7 @@ export async function generateMetadata(): Promise<Metadata> {
       type: 'website',
       images: [
         {
-          url: 'https://absolutepestservices.com/og-image.png',
+          url: 'https://absolutepestservices.com/opengraph-image',
           width: 1200,
           height: 630,
           alt: 'Absolute Pest Services - Wasp & Hornet Removal',

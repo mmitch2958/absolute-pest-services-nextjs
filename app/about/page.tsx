@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 
 export const metadata: Metadata = {
-  title: 'About Us | Absolute Pest Services',
+  title: 'About Us',
   description: 'Absolute Pest Services is a licensed and insured pest control company serving Chester County PA, Delaware County PA, and New Castle County DE since 2004. Learn about our team and commitment to safe, effective pest management.',
   alternates: { canonical: 'https://absolutepestservices.com/about' },
   openGraph: {

@@ -28,7 +28,7 @@ const faqs = [
 ]
 
 export const metadata: Metadata = {
-  title: 'Rodent Control | Absolute Pest Services',
+  title: 'Rodent Control',
   description:
     'Mice, rats & rodent removal in PA & DE. Fast, effective rodent control and exclusion for homes and businesses. Licensed & insured. Call 484-643-2225.',
   alternates: { canonical: 'https://absolutepestservices.com/rodents' },

@@ -1,9 +1,31 @@
-'use client'
+import type { Metadata } from 'next'
 
 import ServiceRequestForm from '@/components/forms/ServiceRequestForm'
 import { Phone, MapPin, CheckCircle, Clock, Shield, Star, ThumbsUp } from 'lucide-react'
 import Link from 'next/link'
 import { SERVICE_AREAS_LANDING } from '@/lib/service-areas-data'
+
+export const metadata: Metadata = {
+  title: 'Pest Control Service Areas in PA & DE',
+  description:
+    'Find pest control and wildlife removal in your community. Browse the counties and cities Absolute Pest Services serves in southeastern Pennsylvania and Delaware.',
+  alternates: {
+    canonical: 'https://absolutepestservices.com/service-areas',
+  },
+  openGraph: {
+    title: 'Pest Control Service Areas in PA & DE',
+    description:
+      'Browse our service-area directory to find local pest control and wildlife removal in southeastern Pennsylvania and Delaware.',
+    url: 'https://absolutepestservices.com/service-areas',
+    type: 'website',
+    images: [{
+      url: 'https://absolutepestservices.com/opengraph-image',
+      width: 1200,
+      height: 630,
+      alt: 'Absolute Pest Services — serving southeastern Pennsylvania and Delaware',
+    }],
+  },
+}
 
 export default function ServiceAreasPage() {
   const { h1, subheading, countyGroups } = SERVICE_AREAS_LANDING

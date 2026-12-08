@@ -4,7 +4,7 @@ import { Phone, CheckCircle } from 'lucide-react'
 import ServiceRequestForm from '@/components/forms/ServiceRequestForm'
 
 export const metadata: Metadata = {
-  title: 'Request Pest Control Service | Absolute Pest Services',
+  title: 'Request Pest Control Service',
   description:
     'Schedule same-day pest control, wildlife removal, bed bug treatment or termite inspection in PA & DE. Fast response. Licensed & insured. Call 484-643-2225.',
   alternates: { canonical: 'https://absolutepestservices.com/request-service' },

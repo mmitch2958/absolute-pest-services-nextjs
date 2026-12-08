@@ -5,7 +5,7 @@ import ConversionCard from '@/components/forms/ConversionCard'
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
-    title: 'Professional Bat Removal & Exclusion Services | Absolute Pest Services PA & DE',
+    title: 'Bat Removal & Exclusion in PA & DE',
     description:
       'Safe, humane bat removal in PA & DE. One-way exclusion devices, guano cleanup & permanent sealing. Licensed bat exclusion specialists. Call 484-643-2225 for inspection.',
     keywords: [
@@ -31,7 +31,7 @@ export async function generateMetadata(): Promise<Metadata> {
       type: 'website',
       images: [
         {
-          url: 'https://absolutepestservices.com/og-image.png',
+          url: 'https://absolutepestservices.com/opengraph-image',
           width: 1200,
           height: 630,
           alt: 'Absolute Pest Services - Bat Removal',

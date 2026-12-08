@@ -4,7 +4,7 @@ import { Bug, CheckCircle, Home, Phone, ShieldCheck, Sparkles, Star } from "luci
 import ConversionCard from "@/components/forms/ConversionCard"
 
 export const metadata: Metadata = {
-  title: "Pest Control Services | General Insect Exterminator | Absolute Pest Services",
+  title: "Pest Control & General Insect Extermination",
   description:
     "General pest control for ants, spiders, roaches, stink bugs, fleas, ticks, mosquitoes, crickets, and more in Chester County and nearby Delaware County. Fast response and free estimates.",
   keywords: [

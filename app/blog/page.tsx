@@ -7,7 +7,7 @@ import { sql } from '@/lib/db'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Pest Control Blog | Absolute Pest Services',
+  title: 'Pest Control Blog',
   description:
     'Expert pest control tips, guides, and advice for PA & DE homeowners. Learn about wildlife removal, bed bugs, termites, and seasonal pest prevention.',
   alternates: { canonical: 'https://absolutepestservices.com/blog' },

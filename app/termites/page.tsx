@@ -28,7 +28,7 @@ const faqs = [
 ]
 
 export const metadata: Metadata = {
-  title: 'Termite Control | Absolute Pest Services',
+  title: 'Termite Control',
   description:
     'Protect your home from termites in PA & DE. Expert termite inspection, treatment & prevention. Free estimates. Licensed & insured. Call 484-643-2225.',
   alternates: { canonical: 'https://absolutepestservices.com/termites' },

@@ -60,7 +60,7 @@ export async function generateMetadata({
   const phone = getPhone(citySlug)
 
   return {
-    title: `${service.title} in ${city.name}, ${city.state} | Absolute Pest Services`,
+    title: `${service.title} in ${city.name}, ${city.state}`,
     description: `${service.shortDesc} Serving ${city.name}${city.county ? `, ${city.county}` : ''}, ${city.state}. Same-day service available. Call ${phone}.`,
     alternates: { canonical: `https://absolutepestservices.com${canonicalPath}` },
     openGraph: {
@@ -112,7 +112,7 @@ export default async function CityServicePage({
     name: 'Absolute Pest Services',
     telephone: phone,
     url: 'https://absolutepestservices.com',
-    image: 'https://absolutepestservices.com/og-image.jpg',
+    image: 'https://absolutepestservices.com/opengraph-image',
     address: {
       '@type': 'PostalAddress',
       streetAddress: '21 Sheffield Dr',

@@ -7,3 +7,4 @@
 - [APS messaging channels](aps-messaging-channels.md) — website submissions use email; SMS is not in use and must stay off unless approved
 - [Temporary Replit port mappings](temporary-replit-port-mappings.md) — temporary dev servers can add tracked `.replit` port entries; remove only the generated mapping after stopping them
 - [Node TypeScript test imports](node-typescript-test-imports.md) — preserve `.ts` import suffixes for native Node tests and enable TypeScript's no-emit extension option
+- [Social image inheritance](social-image-inheritance.md) — verify rendered image tags when a child defines Open Graph metadata; root file-based images may not survive.

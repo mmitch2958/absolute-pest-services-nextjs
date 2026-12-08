@@ -4,7 +4,7 @@ import { Phone, Mail, MapPin, Clock } from 'lucide-react'
 import ConversionCard from '@/components/forms/ConversionCard'
 
 export const metadata: Metadata = {
-  title: 'Contact Us | Absolute Pest Services',
+  title: 'Contact Us',
   description: 'Contact Absolute Pest Services for pest control in PA & DE. Call 484-643-2225 for same-day service. Serving Chester County, Delaware County, and New Castle County.',
   alternates: { canonical: 'https://absolutepestservices.com/contact' },
   openGraph: {

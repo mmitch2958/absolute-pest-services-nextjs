@@ -5,7 +5,7 @@ import { Phone, CheckCircle, AlertTriangle, Calendar, DollarSign, Shield } from 
 import ConversionCard from '@/components/forms/ConversionCard'
 
 export const metadata: Metadata = {
-  title: 'Carpenter Bees in PA & DE — Complete Homeowner Guide | Absolute Pest Services',
+  title: 'Carpenter Bees in PA & DE — Complete Homeowner Guide',
   description:
     'Learn to identify carpenter bees, spot the damage early, and protect your PA or DE home before the holes multiply. Expert guide from Absolute Pest Services.',
   alternates: { canonical: 'https://absolutepestservices.com/carpenter-bees' },

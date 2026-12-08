@@ -4,7 +4,7 @@ import { CheckCircle, Phone } from 'lucide-react'
 import ConversionCard from '@/components/forms/ConversionCard'
 
 export const metadata: Metadata = {
-  title: 'Bed Bug Treatment | Absolute Pest Services',
+  title: 'Bed Bug Treatment',
   description:
     'Professional bed bug extermination in PA & DE. Heat treatment and chemical treatment options. We eliminate all life stages. Licensed & insured. Call 484-643-2225.',
   alternates: {

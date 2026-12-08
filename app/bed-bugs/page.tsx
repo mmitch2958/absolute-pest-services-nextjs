@@ -28,7 +28,7 @@ const faqs = [
 ]
 
 export const metadata: Metadata = {
-  title: 'Bed Bug Control | Absolute Pest Services',
+  title: 'Bed Bug Control',
   description:
     'Identify & eliminate bed bugs in PA & DE. Expert heat and chemical treatment. Free quotes. Licensed & insured. Call 484-643-2225.',
   alternates: { canonical: 'https://absolutepestservices.com/bed-bugs' },

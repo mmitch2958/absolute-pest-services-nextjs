@@ -6,7 +6,7 @@ import ConversionCard from '@/components/forms/ConversionCard'
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
-    title: 'Humane Wildlife Control & Removal Services | Absolute Pest Services PA & DE',
+    title: 'Humane Wildlife Control & Removal in PA & DE',
     description:
       'Professional humane wildlife removal in PA & DE. Non-kill extraction for raccoons, squirrels, opossums, skunks & more. Licensed wildlife control specialists. Call 484-643-2225.',
     keywords: [
@@ -35,7 +35,7 @@ export async function generateMetadata(): Promise<Metadata> {
       type: 'website',
       images: [
         {
-          url: 'https://absolutepestservices.com/og-image.png',
+          url: 'https://absolutepestservices.com/opengraph-image',
           width: 1200,
           height: 630,
           alt: 'Absolute Pest Services - Wildlife Control',

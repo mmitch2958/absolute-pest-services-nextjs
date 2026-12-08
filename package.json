@@ -8,6 +8,7 @@
     "start": "concurrently \"next start -p 5000\" \"node server/cron.ts\"",
     "lint": "eslint",
     "test:sitemap": "node --import tsx --test scripts/sitemap.test.ts",
+    "test:metadata": "node --import tsx --test scripts/metadata.test.ts",
     "test:dependencies": "node --import tsx --test scripts/dependency-security.test.ts scripts/sendgrid.test.ts",
     "test:session": "node --import tsx --test scripts/session-secret.test.ts",
     "test:job-logs": "node --import tsx --test scripts/job-log-validation.test.ts",

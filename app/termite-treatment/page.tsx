@@ -5,7 +5,7 @@ import ConversionCard from '@/components/forms/ConversionCard'
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
-    title: 'Termite Inspection & Treatment Services | Absolute Pest Services PA & DE',
+    title: 'Termite Inspection & Treatment in PA & DE',
     description:
       'Licensed termite inspection, treatment & prevention in PA & DE. Termidor liquid barriers, baiting systems & ongoing monitoring. Protect your home from costly termite damage. Call 484-643-2225.',
     keywords: [
@@ -32,7 +32,7 @@ export async function generateMetadata(): Promise<Metadata> {
       type: 'website',
       images: [
         {
-          url: 'https://absolutepestservices.com/og-image.png',
+          url: 'https://absolutepestservices.com/opengraph-image',
           width: 1200,
           height: 630,
           alt: 'Absolute Pest Services - Termite Treatment',

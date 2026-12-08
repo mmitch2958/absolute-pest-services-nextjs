@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { withoutTitleBrand } from '@/lib/metadata-title'
 import Link from 'next/link'
 import Image from 'next/image'
 import { notFound } from 'next/navigation'
@@ -102,10 +103,10 @@ export async function generateMetadata(
 ): Promise<Metadata> {
   const { slug } = await params
   const post = await getPost(slug)
-  if (!post) return { title: 'Post Not Found | Absolute Pest Services' }
+  if (!post) return { title: 'Post Not Found' }
 
   return {
-    title: post.meta_title || `${post.title} | Absolute Pest Services`,
+    title: withoutTitleBrand(post.meta_title || post.title),
     description: post.meta_description || post.excerpt,
     alternates: { canonical: `https://absolutepestservices.com/blog/${post.slug}` },
     openGraph: {

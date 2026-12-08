@@ -5,7 +5,7 @@ import { Phone, Calendar, CheckCircle, MapPin } from 'lucide-react'
 import ConversionCard from '@/components/forms/ConversionCard'
 
 export const metadata: Metadata = {
-  title: 'Professional Carpenter Bee Treatment Service | Absolute Pest Services',
+  title: 'Professional Carpenter Bee Treatment Service',
   description:
     'Expert carpenter bee treatment for PA & DE homes. Inspect and treat with EPA approved products. Free estimates. Call 484-643-2225. Spring special: 10% off with code CBT26.',
   alternates: { canonical: 'https://absolutepestservices.com/carpenter-bee-treatment' },

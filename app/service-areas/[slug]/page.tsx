@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const data = SERVICE_AREA_DATA[slug]
   if (!data) return {}
 
-  const title = `${data.name} Pest Control Services | Absolute Pest Services`
+  const title = `${data.name} Pest Control Services`
   const description = data.metaDescription
 
   return {

@@ -6,7 +6,7 @@ import PrintButton from './PrintButton';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Invoice — Absolute Pest Services',
+  title: 'Invoice',
   robots: { index: false, follow: false },
 };
 

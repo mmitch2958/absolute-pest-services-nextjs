@@ -13,7 +13,7 @@ import {
 import ConversionCard from "@/components/forms/ConversionCard"
 
 export const metadata: Metadata = {
-  title: "Summer Pest Special | Absolute Pest Services",
+  title: "Summer Pest Special",
   description:
     "Fast summer pest control for ants, wasps, hornets, spiders, roaches, ticks, and more across Chester County and nearby Delaware County.",
   alternates: {

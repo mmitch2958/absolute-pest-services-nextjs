@@ -4,7 +4,7 @@ import Image from 'next/image'
 import { Phone, Calendar, ArrowLeft } from 'lucide-react'
 
 export const metadata: Metadata = {
-  title: 'Carpenter Bee Season in PA & DE | Protect Your Home | APS',
+  title: 'Carpenter Bee Season in PA & DE | Protect Your Home',
   description:
     'Carpenter bees are drilling into PA & DE homes right now. Learn the signs, seasonal timeline, and how professional treatment prevents costly structural damage.',
   alternates: { canonical: 'https://absolutepestservices.com/blog/carpenter-bee-season-pa-de' },

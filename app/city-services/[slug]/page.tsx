@@ -29,7 +29,7 @@ export async function generateMetadata({
   if (!service || !city) return {}
 
   return {
-    title: `${service.title} in ${city.name}, ${city.state} | Absolute Pest Services`,
+    title: `${service.title} in ${city.name}, ${city.state}`,
     description: `${service.shortDesc} Serving ${city.name}${city.county ? `, ${city.county}` : ''}, ${city.state}. Same-day service available. Call 484-643-2225.`,
     alternates: {
       canonical: `https://absolutepestservices.com/city-services/${slug}`,
