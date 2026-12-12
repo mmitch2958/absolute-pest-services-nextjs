@@ -1,10 +1,10 @@
 ---
-name: Production email secrets boundary
-description: User's instruction to preserve the working production email credentials and deployment configuration.
+name: Production form email boundary
+description: User's instruction to preserve the working form-to-email code, production credentials, and deployment configuration.
 ---
 
-Treat production email credentials and deployment settings as read-only. Do not rotate, remove, replace, or republish them without the user's explicit approval.
+Treat the working form-to-email code, production email credentials, and deployment settings as read-only. Do not edit, refactor, rotate, remove, replace, or republish them without the user's explicit approval.
 
-**Why:** The user confirmed that production form emails work and said they do not want those settings disturbed.
+**Why:** The user confirmed that production form emails work and wants the existing behavior preserved.
 
-**How to apply:** Before changing production secrets, SendGrid credentials, or deployment configuration, get explicit approval. Read-only status checks are acceptable; never display secret values.
+**How to apply:** Before changing the form submission/email path, production secrets, SendGrid credentials, or deployment configuration, get explicit approval. Read-only status checks are acceptable; never display secret values.
