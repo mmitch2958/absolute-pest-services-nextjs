@@ -110,12 +110,13 @@ export default function HomePage() {
           <h1 id="home-heading">
             Pest control for <br />
             <em>Chester County</em> &amp; <br />
-            northern Delaware.
+            Northern Delaware.
           </h1>
           <p className={styles.heroDescription}>
             Local help for ants, termites, bed bugs, rodents, wasps, carpenter
             bees, bats, and nuisance wildlife. We serve homes and businesses
-            across Chester County, PA and New Castle County, DE.
+            across Chester County, PA, Delaware County, Montgomery County,
+            Bucks County, Philadelphia, and New Castle County, DE.
           </p>
           <div className={styles.heroActions}>
             <Link className={styles.primaryButton} href="#contact-form">
