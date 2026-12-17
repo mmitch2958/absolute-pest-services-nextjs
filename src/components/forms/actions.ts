@@ -2,7 +2,7 @@
 
 import { z } from 'zod'
 import { sql } from '@/lib/db'
-import { sendContactFormNotification } from '@/lib/email'
+import { sendPublicServiceRequestNotification } from '@/lib/email'
 import { sendContactFormSMS } from '@/lib/sms'
 import { insertContactSchema } from '../../../shared/schema'
 
@@ -120,8 +120,8 @@ export async function submitServiceRequest(
     `
     console.log('[Service Request] DB insert succeeded.')
 
-    // Fire-and-forget email via SendGrid
-    sendContactFormNotification({
+    // Fire-and-forget email via the APS form notification provider
+    sendPublicServiceRequestNotification({
       name: result.data.name,
       email: result.data.email,
       phone: result.data.phone,

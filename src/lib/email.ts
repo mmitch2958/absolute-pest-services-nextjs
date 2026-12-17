@@ -1,4 +1,5 @@
 import { sendGridMail } from './sendgrid';
+import { sendSmtp2goMail } from './smtp2go';
 import { formatAppointmentWhen } from './reminder-rules';
 
 if (!process.env.SENDGRID_API_KEY) {
@@ -19,25 +20,18 @@ interface EmailParams {
   text: string;
 }
 
-async function sendOne(params: EmailParams): Promise<boolean> {
-  if (!process.env.SENDGRID_API_KEY) return false;
-  try {
-    await sendGridMail({ from: FROM_EMAIL, ...params });
-    return true;
-  } catch (err: unknown) {
-    console.error(`[email] Failed to send to ${params.to}:`, err);
-    return false;
-  }
-}
-
-export async function sendContactFormNotification(data: {
+type ContactFormNotificationData = {
   name: string;
   email: string;
   phone: string;
   service: string;
   address: string;
   message?: string | null;
-}): Promise<void> {
+};
+
+type ContactFormEmailContent = Omit<EmailParams, 'to'>;
+
+function buildContactFormEmail(data: ContactFormNotificationData): ContactFormEmailContent {
   const subject = `New Service Request — ${data.service} (${data.address})`;
 
   const html = `
@@ -61,9 +55,94 @@ Phone: ${data.phone}
 Service: ${data.service}
 ${data.message ? `Message: ${data.message}` : ''}`;
 
+  return { subject, html, text };
+}
+
+async function sendOne(params: EmailParams): Promise<boolean> {
+  if (!process.env.SENDGRID_API_KEY) return false;
+  try {
+    await sendGridMail({ from: FROM_EMAIL, ...params });
+    return true;
+  } catch (err: unknown) {
+    console.error(`[email] Failed to send to ${params.to}:`, err);
+    return false;
+  }
+}
+
+export async function sendContactFormNotification(data: {
+  name: string;
+  email: string;
+  phone: string;
+  service: string;
+  address: string;
+  message?: string | null;
+}): Promise<void> {
+  const content = buildContactFormEmail(data);
+
   await Promise.all(
-    NOTIFY_EMAILS.map((to) => sendOne({ to, subject, html, text }))
+    NOTIFY_EMAILS.map((to) => sendOne({ to, ...content }))
   );
+}
+
+export async function sendPublicServiceRequestNotification(
+  data: ContactFormNotificationData,
+): Promise<{ provider: 'sendgrid' | 'smtp2go'; attempted: number; accepted: number; failed: number }> {
+  const provider = process.env.APS_FORM_NOTIFICATION_PROVIDER;
+
+  if (provider === undefined || provider === '' || provider === 'sendgrid') {
+    const results = await Promise.all(
+      NOTIFY_EMAILS.map((to) => sendOne({ to, ...buildContactFormEmail(data) })),
+    );
+    return {
+      provider: 'sendgrid',
+      attempted: results.length,
+      accepted: results.filter(Boolean).length,
+      failed: results.filter((result) => !result).length,
+    };
+  }
+
+  if (provider !== 'smtp2go') {
+    throw new Error('Unsupported APS form notification provider');
+  }
+
+  const content = buildContactFormEmail(data);
+  const results = await Promise.allSettled(
+    NOTIFY_EMAILS.map((to) =>
+      sendSmtp2goMail({
+        sender: FROM_EMAIL,
+        to,
+        ...content,
+      }),
+    ),
+  );
+  const accepted = results.filter((result) => result.status === 'fulfilled').length;
+  const failed = results.length - accepted;
+
+  if (failed > 0) {
+    const failuresByCategory: Record<string, number> = {};
+    for (const result of results) {
+      if (result.status !== 'rejected') continue;
+      const message = result.reason instanceof Error ? result.reason.message : '';
+      const httpStatus = /^SMTP2GO rejected email \(HTTP (\d{3})\)$/.exec(message)?.[1];
+      const category = httpStatus
+        ? `http_${httpStatus}`
+        : message.startsWith('SMTP2GO accepted HTTP 200 but reported')
+          ? 'provider_rejected_recipient'
+          : message === 'SMTP2GO_API_KEY is not configured'
+            ? 'missing_api_key'
+            : message.startsWith('SMTP2GO returned')
+              ? 'invalid_provider_response'
+              : 'network_or_timeout';
+      failuresByCategory[category] = (failuresByCategory[category] ?? 0) + 1;
+    }
+    console.error('[Service Request] SMTP2GO notification results:', {
+      accepted,
+      failed,
+      failuresByCategory,
+    });
+  }
+
+  return { provider: 'smtp2go', attempted: results.length, accepted, failed };
 }
 
 export async function sendInvoiceToCustomer(data: {
